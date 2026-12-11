@@ -42,7 +42,6 @@ import com.gohj99.galaxywatchhelper.R
 import com.gohj99.galaxywatchhelper.ui.theme.GalaxyWatchHelperTheme
 import com.gohj99.galaxywatchhelper.utils.WearVpnAuthorizationFlow
 import com.gohj99.galaxywatchhelper.utils.WearVpnConsentContract
-import com.gohj99.galaxywatchhelper.utils.WearVpnConfirmationRedirect
 import com.gohj99.galaxywatchhelper.utils.WearVpnRestore
 import com.gohj99.galaxywatchhelper.utils.isVpnApplication
 import kotlinx.coroutines.Dispatchers
@@ -70,10 +69,10 @@ class VpnConsentActivity : ComponentActivity() {
         } catch (_: RuntimeException) {
             false
         }
-        if (!WearVpnConfirmationRedirect.isApiSupported() || !promptEnabled || !providerEnabled ||
+        if (!promptEnabled || !providerEnabled ||
             packageName.isNullOrBlank() || caller != packageName || !isVpnApplication(this, packageName)
         ) {
-            Log.w("GWSystemServerHook", "[WearVpnConsent] consent Activity rejected an unsupported or invalid launch")
+            Log.w("GWSystemServerHook", "[WearVpnConsent] consent Activity rejected a disabled or invalid launch")
             setResult(Activity.RESULT_CANCELED)
             finish()
             return

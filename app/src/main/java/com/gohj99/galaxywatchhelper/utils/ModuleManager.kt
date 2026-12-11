@@ -188,10 +188,6 @@ object ModuleManager {
 
     suspend fun setWearVpnRestore(context: Context, enabled: Boolean) {
         if (busy) return
-        if (enabled && WearVpnRestore.firmwareStatus() != WearVpnRestore.FirmwareStatus.AUDITED_CODE_REMOVED) {
-            notice = context.getString(R.string.wear_vpn_enable_blocked)
-            return
-        }
         busy = true
         try {
             val expected = if (enabled) "1" else "0"
@@ -216,10 +212,6 @@ object ModuleManager {
 
     suspend fun setWearVpnConsent(context: Context, enabled: Boolean) {
         if (busy) return
-        if (enabled && !WearVpnConfirmationRedirect.isApiSupported()) {
-            notice = context.getString(R.string.wear_vpn_consent_api_blocked)
-            return
-        }
         busy = true
         try {
             val expected = if (enabled) "1" else "0"

@@ -32,8 +32,6 @@ import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.gohj99.galaxywatchhelper.R
 import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
-import com.gohj99.galaxywatchhelper.utils.WearVpnConfirmationRedirect
-import com.gohj99.galaxywatchhelper.utils.WearVpnRestore
 import kotlinx.coroutines.launch
 
 @Composable
@@ -77,9 +75,7 @@ internal fun WearVpnSettingsPage() {
                 SwitchButton(
                     checked = state.status.wearVpnRequested,
                     onCheckedChange = { enabled -> scope.launch { state.setWearVpnRestore(context, enabled) } },
-                    enabled = state.status.hasRoot && !state.busy &&
-                        (WearVpnRestore.firmwareStatus() == WearVpnRestore.FirmwareStatus.AUDITED_CODE_REMOVED ||
-                            state.status.wearVpnRequested),
+                    enabled = state.status.hasRoot && !state.busy,
                     label = { Text(stringResource(R.string.wear_vpn_switch_label)) },
                     secondaryLabel = {
                         Text(stringResource(
@@ -98,12 +94,11 @@ internal fun WearVpnSettingsPage() {
                 SwitchButton(
                     checked = state.status.wearVpnConsentRequested,
                     onCheckedChange = { enabled -> scope.launch { state.setWearVpnConsent(context, enabled) } },
-                    enabled = state.status.hasRoot && !state.busy && WearVpnConfirmationRedirect.isApiSupported(),
+                    enabled = state.status.hasRoot && !state.busy,
                     label = { Text(stringResource(R.string.wear_vpn_consent_switch_label)) },
                     secondaryLabel = {
                         Text(stringResource(
                             when {
-                                !WearVpnConfirmationRedirect.isApiSupported() -> R.string.wear_vpn_consent_api_blocked
                                 !state.status.wearVpnConsentConfigReadable -> R.string.wear_vpn_unknown
                                 state.status.wearVpnConsentRequested && !state.status.wearVpnRequested -> R.string.wear_vpn_consent_requires_provider
                                 state.status.wearVpnConsentRequested -> R.string.wear_vpn_consent_requested

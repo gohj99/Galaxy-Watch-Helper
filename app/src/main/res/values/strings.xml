@@ -118,7 +118,6 @@
     <string name="wear_vpn_off">Off</string>
     <string name="wear_vpn_requested">On</string>
     <string name="wear_vpn_unknown">Unknown</string>
-    <string name="wear_vpn_enable_blocked">VPN restoration is unavailable.</string>
     <string name="wear_vpn_enabled">VPN restoration enabled.</string>
     <string name="wear_vpn_disabled">VPN restoration disabled.</string>
     <string name="wear_vpn_invalid_application">This app no longer provides a usable VPN service.</string>
@@ -140,5 +139,4 @@
     <string name="wear_vpn_consent_requires_provider">On by default; enable the VPN provider to use it.</string>
     <string name="wear_vpn_consent_enabled">VPN consent page enabled. Reboot to activate.</string>
     <string name="wear_vpn_consent_disabled">VPN consent page disabled.</string>
-    <string name="wear_vpn_consent_api_blocked">This Android API is not enabled yet.</string>
 </resources>

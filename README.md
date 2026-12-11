@@ -47,7 +47,8 @@ is loaded by Vector through `app/src/main/assets/xposed_init`.
 
 The settings include an experimental **Restore Wear OS VPN management** option,
 off by default. The consent prompt is enabled by default but only takes effect
-when this VPN provider switch is enabled. On the audited SM-L315F / L315FXXS3BZF4 firmware, GWH can restore
+when this VPN provider switch is enabled. The backend and consent prompt have no model,
+firmware, or Android API version whitelist. GWH restores
 the app VpnService backend inside system_server using the retained platform JNI
 and Connectivity APIs. GWH also reuses its application picker to grant or revoke
 ACTIVATE_VPN for one selected VPN app through root, with readback verification.

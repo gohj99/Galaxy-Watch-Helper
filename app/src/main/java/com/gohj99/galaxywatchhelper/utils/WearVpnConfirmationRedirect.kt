@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
@@ -27,9 +26,6 @@ internal object WearVpnConfirmationRedirect {
     private const val CONFIG_CONFIRM_COMPONENT = "config_customVpnConfirmDialogComponent"
     private const val GWH_PACKAGE = "com.gohj99.galaxywatchhelper"
 
-    // Keep this list as the API compatibility table. Adding Android 17 later only requires
-    // auditing its launch signature and adding the API level here.
-    private val supportedApiLevels = setOf(36)
     private val bootstrapInstalled = AtomicBoolean(false)
     private val installed = AtomicBoolean(false)
     private val hookedMethods = Collections.newSetFromMap(IdentityHashMap<Method, Boolean>())
@@ -37,14 +33,8 @@ internal object WearVpnConfirmationRedirect {
     private val runtimeConfigFailureLogged = AtomicBoolean(false)
     @Volatile private var bootstrapUnhook: XC_MethodHook.Unhook? = null
 
-    fun isApiSupported(): Boolean = Build.VERSION.SDK_INT in supportedApiLevels
-
     fun onSystemServerEntry(loader: ClassLoader) {
         Log.i(TAG, "[WearVpnConsent] system_server entry reached")
-        if (!isApiSupported()) {
-            Log.i(TAG, "[WearVpnConsent] API ${Build.VERSION.SDK_INT} is not in the compatibility table; hook skipped")
-            return
-        }
         if (!bootstrapInstalled.compareAndSet(false, true)) return
 
         try {
@@ -97,7 +87,6 @@ internal object WearVpnConfirmationRedirect {
     }
 
     private fun installActivityLaunchHooks(loader: ClassLoader) {
-        if (!isApiSupported()) return
         if (!installed.compareAndSet(false, true)) return
 
         var count = 0
@@ -115,7 +104,7 @@ internal object WearVpnConfirmationRedirect {
             installed.set(false)
             Log.w(TAG, "[WearVpnConsent] no compatible Activity launch method was found; hook skipped")
         } else {
-            Log.i(TAG, "[WearVpnConsent] installed $count Activity launch hook(s), API=${Build.VERSION.SDK_INT}")
+            Log.i(TAG, "[WearVpnConsent] installed $count Activity launch hook(s)")
         }
     }
 

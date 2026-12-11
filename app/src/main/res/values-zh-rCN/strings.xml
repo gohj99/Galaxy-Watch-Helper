@@ -118,7 +118,6 @@
     <string name="wear_vpn_off">已关闭</string>
     <string name="wear_vpn_requested">已开启</string>
     <string name="wear_vpn_unknown">状态未知</string>
-    <string name="wear_vpn_enable_blocked">VPN 补全当前不可用。</string>
     <string name="wear_vpn_enabled">VPN 补全已开启。</string>
     <string name="wear_vpn_disabled">VPN 补全已关闭。</string>
     <string name="wear_vpn_invalid_application">此应用已不再提供可用的 VPN 服务。</string>
@@ -140,5 +139,4 @@
     <string name="wear_vpn_consent_requires_provider">默认开启；打开 VPN 提供服务后才生效</string>
     <string name="wear_vpn_consent_enabled">VPN 授权页已开启，重启后生效。</string>
     <string name="wear_vpn_consent_disabled">VPN 授权页已关闭。</string>
-    <string name="wear_vpn_consent_api_blocked">当前 Android API 尚未启用此功能。</string>
 </resources>

@@ -11,10 +11,10 @@
 ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一个已经从服务端消失的标志调用。
 没有独立 Xposed 模块，没有替换 services.jar、全局改 watch 特征或关闭 SELinux。
 
-本轮另加入可选的系统 VPN 确认页：Android 16（API 36）按能力表启用，**不绑定 Samsung
-型号、Build.ID 或增量版本**；Android 17 当前只记录并跳过，后续审计入口签名后再加入能力表。
-恢复后端和确认页是两个独立开关。后端的 Binder/JNI ABI 仍只对已审计固件开放，确认页不会扩大后端
-的固件范围。
+2026-12-11：按用户要求删除恢复后端和系统 VPN 确认页的型号、设备代号、Build.ID、固件增量版本
+及 Android API 版本白名单，不再根据这些信息拒绝启用或跳过启动。
+恢复后端和确认页是两个独立开关；应用授权、平台接口和启动状态检查保留。
+此次仅修改源码，未编译、未运行测试。
 
 ## 已在手表上确认的事实
 
@@ -56,7 +56,7 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 仍使用传统 Xposed API82和项目打包的Vector v2.2-3080，不加入libxposed。
 
 1. `SystemServerHook` 的原 android/system_server 入口调用 `WearVpnRestore`。
-   仅 SDK36、SM-L315F、fresh7ul、Build.ID及增量版本精确匹配时继续。
+   不检查型号、设备代号、Build.ID、固件增量版本或 Android API 版本。
    若 activity Binder 已存在，按晚注入跳过，不在已运行系统里补注册。
 2. Hook实际的 `SystemServiceManager.startServiceFromJar(String,String)`，
    仅匹配 `ConnectivityServiceInitializer` 和对应 APEX JAR，且原方法没有异常、当前phase200。
@@ -79,7 +79,7 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 
 ## 系统 VPN 确认页
 
-`WearVpnConfirmationRedirect` 在 API 36 的 `ActivityManagerService.startActivityAsUserWithFeature`
+`WearVpnConfirmationRedirect` 在 `ActivityManagerService.startActivityAsUserWithFeature`
 和 `ActivityTaskManagerService.startActivityAsUser` 中按实际参数类型定位 Intent、调用包、result Binder
 和 requestCode。它只处理同时满足以下条件的启动：
 
@@ -90,7 +90,7 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 
 命中后只复制 Intent 并替换为导出的
 `com.gohj99.galaxywatchhelper.ui.vpn.VpnConsentActivity`，保留原 result 路由。
-Activity 再次校验调用包、VPN 服务、API 和开关；“允许”按钮执行 `ACTIVATE_VPN allow`，读回确认成功
+Activity 再次校验调用包、VPN 服务和开关；“允许”按钮执行 `ACTIVATE_VPN allow`，读回确认成功
 后才返回 `RESULT_OK`，失败停留在页面并显示命令输出。禁用开关后下一次重启不会产生有效重定向。
 去优化仅针对已确认的启动方法；反射、定位、去优化失败都会保留平台原始启动行为。
 
@@ -142,7 +142,7 @@ su -c "cmd appops set --user 0 <同一包名> ACTIVATE_VPN ignore"
 
 | 文件 | 用途 |
 | --- | --- |
-| utils/WearVpnRestore.kt、SystemServerHook.kt | 原模块启动集成、固件与阶段保护、精确去优化、早期配置、注册/ready日志 |
+| utils/WearVpnRestore.kt、SystemServerHook.kt | 原模块启动集成、启动阶段保护、精确去优化、早期配置、注册/ready日志 |
 | utils/vpn/NativeVpnBridge.java | 严格封装原7个已审计JNI方法 |
 | utils/vpn/VpnPlatform.java | 精确平台反射、LinkProperties/NetworkCapabilities/NetworkAgent/用户范围 |
 | utils/vpn/WearVpnService.java | 自有会话、权限、AppOps、TUN、生命周期和资源清理 |
@@ -150,7 +150,7 @@ su -c "cmd appops set --user 0 <同一包名> ACTIVATE_VPN ignore"
 | utils/vpn/VpnUidPolicy.java | 可独立测试的用户/应用/SDK sandbox UID路由计算 |
 | utils/ModuleManager.kt、WearVpnApplications.kt、WearVpnAppOpsAuthorization.java | 配置、候选验证、选择、单应用Root授权及读回 |
 | ui/main/settings/WearVpnSettingsPage.kt、WearVpnApplicationSelectionPage.kt | VPN恢复和应用授权界面 |
-| utils/WearVpnConfirmationRedirect.kt、WearVpnConsentContract.kt、ui/vpn/VpnConsentActivity.kt、utils/WearVpnAuthorizationFlow.kt | API36系统确认页重定向、导出授权Activity、Root AppOps授权及读回 |
+| utils/WearVpnConfirmationRedirect.kt、WearVpnConsentContract.kt、ui/vpn/VpnConsentActivity.kt、utils/WearVpnAuthorizationFlow.kt | 系统确认页重定向、导出授权Activity、Root AppOps授权及读回 |
 | WalletTargetSelectionPage.kt | 软件列表最小泛化，钱包原默认行为保持 |
 | MainActivity.kt、Routes.kt、SettingsPage.kt、英/中文strings | 现有导航与设置集成 |
 | app/build.gradle.kts、app/src/test/... | JUnit依赖及路由/命令安全测试 |
@@ -202,5 +202,5 @@ su -c "/data/adb/modules/zygisk_vector/cli modules disable com.gohj99.galaxywatc
 若能进入KSU管理器可禁用实际Vector模块；没有设备已验证的按键安全模式，不编造恢复步骤。
 
 截至当前：APK构建及本地测试结果见最终构建记录；本轮确认页的 system_server 命中、Activity 实际显示、
-Root 授权按钮及 Android 17 跳过行为均**未在手表上实测**。后端的 JNI、Binder 返回 PFD、实际 VPN
+Root 授权按钮及不同 Android 版本上的行为均**未在手表上实测**。后端的 JNI、Binder 返回 PFD、实际 VPN
 联网也不因本地构建通过而视为已验证。未自行安装、改设备设置或重启。

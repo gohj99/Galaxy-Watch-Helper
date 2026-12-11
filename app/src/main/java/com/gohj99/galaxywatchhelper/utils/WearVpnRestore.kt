@@ -1,7 +1,6 @@
 package com.gohj99.galaxywatchhelper.utils
 
 import android.content.Context
-import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.Log
@@ -22,28 +21,9 @@ internal object WearVpnRestore {
     private val entered = AtomicBoolean(false)
     private var service: WearVpnService? = null
 
-    enum class FirmwareStatus {
-        AUDITED_CODE_REMOVED,
-        NOT_AUDITED,
-    }
-
-    fun firmwareStatus(): FirmwareStatus = if (
-        Build.VERSION.SDK_INT == 36 && Build.MODEL == "SM-L315F" &&
-        Build.DEVICE == "fresh7ul" && Build.ID == "BP2A.250325.020" &&
-        Build.VERSION.INCREMENTAL == "L315FXXS3BZF4"
-    ) {
-        FirmwareStatus.AUDITED_CODE_REMOVED
-    } else {
-        FirmwareStatus.NOT_AUDITED
-    }
-
     fun onSystemServerEntry(loader: ClassLoader) {
         Log.i(TAG, "[WearVpn] system_server entry reached")
         if (!entered.compareAndSet(false, true)) return
-        if (firmwareStatus() != FirmwareStatus.AUDITED_CODE_REMOVED) {
-            Log.w(TAG, "[WearVpn] unsupported firmware; restoration skipped")
-            return
-        }
         var startHook: XC_MethodHook.Unhook? = null
         var readyHook: XC_MethodHook.Unhook? = null
         try {
