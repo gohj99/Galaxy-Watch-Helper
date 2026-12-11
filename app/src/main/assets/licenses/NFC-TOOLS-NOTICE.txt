@@ -1,0 +1,27 @@
+Bundled NFC tools (unmodified official release assets)
+Upstream author: gohj99
+License: GNU General Public License, version 3 (see GPL-3.0.txt).
+
+Galaxy Watch NFC Provide v1.0.8
+Asset: galaxy_watch_nfc_provide-v1.0.8.zip
+SHA-256: ca8418092ff7c662d03334017ceafbfc9f3b19485d12e5f207bf50a27eb2a6b0
+Release:
+https://github.com/gohj99/galaxy_watch_nfc_provide/releases/tag/v1.0.8
+Binary:
+https://github.com/gohj99/galaxy_watch_nfc_provide/releases/download/v1.0.8/galaxy_watch_nfc_provide-v1.0.8.zip
+Corresponding source and build instructions:
+https://github.com/gohj99/galaxy_watch_nfc_provide/tree/v1.0.8
+https://github.com/gohj99/galaxy_watch_nfc_provide/archive/refs/tags/v1.0.8.tar.gz
+https://github.com/gohj99/galaxy_watch_nfc_provide/blob/v1.0.8/README.md#build-and-test
+
+WearNFC v2.5 (watch app)
+Asset: WearNFC-v2.5-wear.apk
+SHA-256: 18ea851193a1d27d39d4fb48e5c58f82fd8315b025627dcc6a06a0a6e1e9365f
+Release:
+https://github.com/gohj99/WearNFC/releases/tag/v2.5
+Binary:
+https://github.com/gohj99/WearNFC/releases/download/v2.5/WearNFC-v2.5-wear.apk
+Corresponding source and build instructions:
+https://github.com/gohj99/WearNFC/tree/v2.5
+https://github.com/gohj99/WearNFC/archive/refs/tags/v2.5.tar.gz
+https://github.com/gohj99/WearNFC/blob/v2.5/README.md#building-from-source

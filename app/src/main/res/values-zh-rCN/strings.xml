@@ -3,6 +3,26 @@
     <string name="app_name">Galaxy Watch Helper</string>
     <string name="settings_title">设置</string>
     <string name="settings_about">关于</string>
+    <string name="update_title">检查更新</string>
+    <string name="update_settings_summary">检查 GitHub 上的最新稳定版</string>
+    <string name="update_status_idle">可以检查更新</string>
+    <string name="update_status_checking">正在检查 GitHub 最新稳定版…</string>
+    <string name="update_status_retry_wait">检查失败，几秒后重试…</string>
+    <string name="update_status_current">当前已是最新版本。</string>
+    <string name="update_status_available">发现新版本。</string>
+    <string name="update_status_downloading">正在下载更新…</string>
+    <string name="update_status_ready">更新已下载，可以安装。</string>
+    <string name="update_status_permission">请允许此应用安装更新。</string>
+    <string name="update_status_installer_opened">已打开系统安装器。</string>
+    <string name="update_status_installing">正在安装更新…</string>
+    <string name="update_status_installed">更新已安装。</string>
+    <string name="update_status_error">检查或安装更新失败。</string>
+    <string name="update_version">版本 %1$s</string>
+    <string name="update_permission_hint">请在 Android 设置中启用“允许来自此来源的应用”，然后返回此页面安装。</string>
+    <string name="update_installer_hint">请在 Android 系统安装器中完成安装。</string>
+    <string name="update_action_check">再次检查</string>
+    <string name="update_action_install">安装更新</string>
+    <string name="update_action_download_install">下载并安装</string>
 
     <string name="about_title">关于</string>
     <string name="about_app_name">Galaxy Watch Helper</string>
@@ -60,6 +80,8 @@
     <string name="installer_bundled_modules_summary">Magic Mount–rs v4.2.0–980\nNeoZygisk v2.4–289\nVector v2.2–3080</string>
     <string name="installer_scope_label">GWH 系统作用域</string>
     <string name="installer_scope_summary">system/0 + GWH/0 · system_server Hook 与自身注入检测</string>
+    <string name="installer_install_reboot_hint">使用第一个按钮安装 Magic Mount-rs 挂载模块后，必须先重启手表，才能使用第二个按钮安装 NeoZygisk 和 Vector。</string>
+    <string name="installer_enable_reboot_hint">完成第二个选项的 NeoZygisk 和 Vector 安装并重启手表后，才能在 Vector 中启用 GWH。启用成功后，还需要再次重启手表。</string>
     <string name="wallet_title">钱包跳转</string>
     <string name="wallet_vector_scope">Vector 作用范围</string>
     <string name="wallet_scope_instructions">在 Android 系统中启用 GalaxyWatchHelper，然后重启</string>
@@ -76,7 +98,8 @@
     <string name="wallet_no_matching_apps">没有符合当前筛选条件的应用</string>
     <string name="wallet_no_activities">未找到可用的 Activity</string>
     <string name="action_refresh">刷新</string>
-    <string name="action_install_frameworks">安装全部模块</string>
+    <string name="action_install_magic_mount">1. 安装 Magic Mount-rs</string>
+    <string name="action_install_frameworks">2. 安装 NeoZygisk + Vector</string>
     <string name="action_enable_module">在 Vector 中启用 GWH</string>
     <string name="action_reboot_device">重启手表</string>
     <string name="action_save_target">保存目标</string>
@@ -96,7 +119,8 @@
     <string name="message_gwh_enabled">已启用 GWH，并完成作用域设置：%1$s。重启后生效，此作用域覆盖 system_server 中的 VPN 后端和授权页 Hook。</string>
     <string name="message_gwh_scope_readback">Vector 作用域读回：\n%1$s</string>
     <string name="error_scope_readback_failed">已启用 GWH 并完成作用域设置，但无法确认作用域读回结果：\n%1$s</string>
-    <string name="message_frameworks_installed">Magic Mount-rs、NeoZygisk 和 Vector 已安装。重启后生效。</string>
+    <string name="message_magic_mount_installed">Magic Mount-rs 已安装。请先重启手表，再安装 NeoZygisk 和 Vector。</string>
+    <string name="message_frameworks_installed">NeoZygisk 和 Vector 已安装。请先重启手表，再在 Vector 中启用 GWH；启用成功后还需再次重启。</string>
     <string name="error_invalid_package">请输入有效的应用包名</string>
     <string name="error_invalid_target">请输入有效且可导出的 Activity</string>
     <string name="error_no_launcher">找不到 %1$s 的启动界面</string>
@@ -139,4 +163,17 @@
     <string name="wear_vpn_consent_requires_provider">默认开启；打开 VPN 提供服务后才生效</string>
     <string name="wear_vpn_consent_enabled">VPN 授权页已开启，重启后生效。</string>
     <string name="wear_vpn_consent_disabled">VPN 授权页已关闭。</string>
+    <string name="nfc_tools_title">NFC 工具</string>
+    <string name="nfc_install_provider">安装 NFC 提供器</string>
+    <string name="nfc_provider_summary">v1.0.8 · KernelSU 模块</string>
+    <string name="nfc_install_wearnfc">安装 WearNFC</string>
+    <string name="nfc_wearnfc_summary">v2.5 · 手表版</string>
+    <string name="nfc_provider_name">NFC 提供器 v1.0.8</string>
+    <string name="nfc_wearnfc_name">WearNFC v2.5</string>
+    <string name="nfc_tools_instructions">内置安装包，无需联网。请先安装基础框架（Magic Mount-rs），再安装 NFC 提供器并手动重启手表。首次打开 WearNFC 时请授予 Root 权限。</string>
+    <string name="nfc_installing">正在安装 %1$s…</string>
+    <string name="nfc_provider_installed">NFC 提供器 v1.0.8 安装完成，请重启手表使其生效。</string>
+    <string name="nfc_wearnfc_installed">WearNFC v2.5 手表版安装完成，首次打开时请授予 Root 权限。</string>
+    <string name="nfc_error_ksud_missing">未找到 KernelSU 安装工具，请先安装 KernelSU 或兼容的 Root 管理器。</string>
+    <string name="nfc_error_asset_staging">%1$s 安装包校验或准备失败</string>
 </resources>

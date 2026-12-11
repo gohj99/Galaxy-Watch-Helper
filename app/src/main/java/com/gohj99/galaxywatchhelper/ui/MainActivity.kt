@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -20,11 +21,14 @@ import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessLogsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessLogDetailRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessSettingsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WearVpnSettingsRoute
+import com.gohj99.galaxywatchhelper.ui.main.settings.NfcToolsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.SettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletActivitySelectionRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletAppSelectionRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletRedirectionRoute
 import com.gohj99.galaxywatchhelper.ui.theme.GalaxyWatchHelperTheme
+import com.gohj99.galaxywatchhelper.ui.main.settings.UpdateCheckPage
+import com.gohj99.galaxywatchhelper.runtime.UpdateManager
 import com.gohj99.galaxywatchhelper.utils.GlobalAppState
 import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
 import com.gohj99.galaxywatchhelper.utils.LocalGlobalAppState
@@ -44,6 +48,7 @@ class MainActivity : ComponentActivity() {
             viewModel.isLoading.value
         }
         super.onCreate(savedInstanceState)
+        UpdateManager.checkOnStartup(applicationContext)
         setContent {
             GalaxyWatchHelperTheme {
                 val navController = rememberSwipeDismissableNavController()
@@ -55,6 +60,14 @@ class MainActivity : ComponentActivity() {
                 this@MainActivity.appState = appState
 
                 val startupError by viewModel.startupError.collectAsState()
+                val updateSnapshot = UpdateManager.state
+
+                LaunchedEffect(updateSnapshot.openUpdatePage) {
+                    if (updateSnapshot.openUpdatePage) {
+                        navController.navigate(Destinations.UPDATE) { launchSingleTop = true }
+                        UpdateManager.consumeAutoOpenRequest()
+                    }
+                }
 
                 CompositionLocalProvider(
                     LocalGlobalAppState provides appState,
@@ -85,6 +98,9 @@ class MainActivity : ComponentActivity() {
                             composable(Destinations.WEAR_VPN_SETTINGS) {
                                 WearVpnSettingsRoute()
                             }
+                            composable(Destinations.NFC_TOOLS) {
+                                NfcToolsPage()
+                            }
                             composable(Destinations.FREECESS_LOGS) {
                                 FreecessLogsRoute()
                             }
@@ -100,6 +116,9 @@ class MainActivity : ComponentActivity() {
                             composable(Destinations.ABOUT) {
                                 AboutPage()
                             }
+                            composable(Destinations.UPDATE) {
+                                UpdateCheckPage()
+                            }
                         }
 
                         // 全局错误对话框，覆盖在所有页面之上
@@ -111,5 +130,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        UpdateManager.onActivityResumed(this)
     }
 }

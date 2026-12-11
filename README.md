@@ -5,10 +5,31 @@ Vector v2.2-3080 KernelSU release ZIPs in `app/src/main/assets`. The GWH APK its
 module: it contains the **Side Key Hook** and optional **App Freeze Fix**
 diagnostics, and declares Android System plus its own package as its Vector scopes.
 
-The installer uses `/data/adb/ksud module install` to install Magic Mount-rs,
-NeoZygisk and Vector in that order, then installs Vector's manager APK from its ZIP.
-All three ZIPs are bundled for offline installation and checked with SHA-256
-before installation. Reboot after the full installation completes.
+The installer provides two separate buttons using `/data/adb/ksud module install`:
+
+1. Install Magic Mount-rs, then reboot the watch.
+2. Install NeoZygisk and Vector (including Vector's manager APK), then reboot again.
+
+After the second installation and reboot, enable GWH in Vector, then reboot once
+more. The installer shows these reboot instructions below the installation and
+enable buttons. All three ZIPs are bundled for offline installation and checked
+with SHA-256 before installation.
+
+**Settings → NFC tools** provides two offline installers:
+
+- **Install NFC provider** installs the bundled, unmodified
+  [`galaxy_watch_nfc_provide` v1.0.8](https://github.com/gohj99/galaxy_watch_nfc_provide/releases/tag/v1.0.8)
+  ZIP through KernelSU. Install the base frameworks (including Magic Mount-rs)
+  first, and reboot the watch after installing or upgrading the NFC provider.
+- **Install WearNFC** installs the bundled
+  [WearNFC v2.5 watch APK](https://github.com/gohj99/WearNFC/releases/tag/v2.5)
+  through root using `pm install -r`, preserving existing app data. Grant WearNFC
+  root access when first opening it. The phone companion APK is not bundled.
+
+Both installers verify the bundled asset with SHA-256, report installation
+errors, and remove their temporary files. The original release assets are in
+`app/src/main/assets`; their GPL v3 license, release links, exact hashes, and
+corresponding source links are under `app/src/main/assets/licenses`.
 
 Magic Mount-rs uses the unmodified universal ZIP from the
 [official v4.2.0 release](https://github.com/Tools-cx-app/meta-magic_mount-rs/releases/tag/v4.2.0),

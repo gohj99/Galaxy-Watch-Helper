@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -34,6 +35,10 @@ import com.gohj99.galaxywatchhelper.ui.Destinations
 import com.gohj99.galaxywatchhelper.ui.LocalNavController
 import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
 import com.gohj99.galaxywatchhelper.utils.moduleSummary
+
+// Local M3 blue tones for the healthy Hook status card. Keep the global Wear theme unchanged.
+private val HookStatusM3BlueContainer = Color(0xFF004A77)
+private val HookStatusM3OnBlueContainer = Color(0xFFC9E6FF)
 
 @Composable
 internal fun MainScreen() {
@@ -79,6 +84,16 @@ private fun HomePage(
         else -> hookMissingSystem
     }
     val hookHealthy = !status.isChecking && status.selfHooked && status.systemHooked
+    val hookStatusContainerColor = when {
+        status.isChecking -> MaterialTheme.colorScheme.surfaceContainerHigh
+        hookHealthy -> HookStatusM3BlueContainer
+        else -> MaterialTheme.colorScheme.errorContainer
+    }
+    val hookStatusContentColor = when {
+        status.isChecking -> MaterialTheme.colorScheme.onSurface
+        hookHealthy -> HookStatusM3OnBlueContainer
+        else -> MaterialTheme.colorScheme.onErrorContainer
+    }
     AppScaffold {
         ScreenScaffold(
             scrollState = listState,
@@ -112,16 +127,10 @@ private fun HomePage(
                         title = { Text(stringResource(R.string.hook_status_title)) },
                         subtitle = { Text(hookStatusText) },
                         colors = androidx.wear.compose.material3.CardDefaults.cardColors(
-                            containerColor = if (hookHealthy) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
-                            contentColor = if (hookHealthy) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
+                            containerColor = hookStatusContainerColor,
+                            contentColor = hookStatusContentColor,
+                            titleColor = hookStatusContentColor,
+                            subtitleColor = hookStatusContentColor,
                         ),
                         transformation = SurfaceTransformation(transformationSpec),
                         modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),

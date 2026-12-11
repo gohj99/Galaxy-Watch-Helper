@@ -75,6 +75,20 @@ internal fun InstallerPage() {
                 FilledTonalButton(
                     onClick = {
                         scope.launch {
+                            state.installMagicMount(context) { progress ->
+                                scope.launch { state.notice = progress }
+                            }
+                        }
+                    },
+                    enabled = state.status.hasRoot && !state.busy,
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                ) { Text(stringResource(R.string.action_install_magic_mount)) }
+            }
+            item {
+                FilledTonalButton(
+                    onClick = {
+                        scope.launch {
                             state.installModules(context) { progress ->
                                 scope.launch { state.notice = progress }
                             }
@@ -85,6 +99,7 @@ internal fun InstallerPage() {
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 ) { Text(stringResource(R.string.action_install_frameworks)) }
             }
+            item { InstallerHint(stringResource(R.string.installer_install_reboot_hint)) }
             item {
                 FilledTonalButton(
                     onClick = { scope.launch { state.enableModule(context) } },
@@ -93,6 +108,7 @@ internal fun InstallerPage() {
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 ) { Text(stringResource(R.string.action_enable_module)) }
             }
+            item { InstallerHint(stringResource(R.string.installer_enable_reboot_hint)) }
             item {
                 FilledTonalButton(
                     onClick = { scope.launch { state.rebootDevice(context) } },
@@ -113,6 +129,17 @@ internal fun InstallerPage() {
             item { Spacer(Modifier.height(24.dp)) }
         }
     }
+}
+
+@Composable
+private fun InstallerHint(message: String) {
+    Text(
+        message,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable

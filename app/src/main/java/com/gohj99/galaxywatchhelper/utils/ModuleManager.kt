@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gohj99.galaxywatchhelper.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.util.Arrays
@@ -88,12 +89,36 @@ object ModuleManager {
         }
     }
 
-    suspend fun installModules(context: Context, onProgress: (String) -> Unit) {
+    suspend fun installMagicMount(context: Context, onProgress: (String) -> Unit) = installModuleGroup(
+        context,
+        listOf(FrameworkAsset("Magic Mount-rs", "magic_mount_rs-4.2.0-980-universal.zip", MAGIC_MOUNT_RS_SHA256)),
+        R.string.message_magic_mount_installed,
+        onProgress,
+    )
+
+    suspend fun installModules(context: Context, onProgress: (String) -> Unit) = installModuleGroup(
+        context,
+        listOf(
+            FrameworkAsset("NeoZygisk", "NeoZygisk-v2.4-289-release.zip", NEOZYGISK_SHA256),
+            FrameworkAsset("Vector", "Vector-v2.2-3080-Release.zip", VECTOR_SHA256),
+        ),
+        R.string.message_frameworks_installed,
+        onProgress,
+    )
+
+    private suspend fun installModuleGroup(
+        context: Context,
+        modules: List<FrameworkAsset>,
+        successMessage: Int,
+        onProgress: (String) -> Unit,
+    ) {
         if (busy) return
         busy = true
-        notice = context.getString(R.string.message_preparing_module, "Magic Mount-rs")
+        notice = context.getString(R.string.message_preparing_module, modules.first().label)
         try {
-            notice = withContext(Dispatchers.IO) { installFrameworkModules(context, onProgress) }
+            notice = withContext(Dispatchers.IO) {
+                installFrameworkModules(context, modules, successMessage, onProgress)
+            }
             refreshStatus()
         } finally {
             busy = false
@@ -128,6 +153,29 @@ object ModuleManager {
                 context.getString(R.string.message_rebooting_device)
             } else {
                 context.getString(R.string.error_reboot_failed, result.output.ifBlank { "exit ${result.exitCode}" })
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun installNfcProvider(context: Context) = installNfcTool(context, NfcTool.PROVIDER)
+
+    suspend fun installWearNfc(context: Context) = installNfcTool(context, NfcTool.WEAR_NFC)
+
+    private suspend fun installNfcTool(context: Context, tool: NfcTool) {
+        if (busy) return
+        busy = true
+        val label = context.getString(tool.labelResource)
+        notice = context.getString(R.string.message_preparing_module, label)
+        try {
+            // Finish an accepted installation even if the user swipes back from this page.
+            withContext(NonCancellable) {
+                notice = withContext(Dispatchers.IO) {
+                    installBundledNfcTool(context, tool) { progress ->
+                        withContext(Dispatchers.Main) { notice = progress }
+                    }
+                }
             }
         } finally {
             busy = false
@@ -521,13 +569,12 @@ private fun scopeReadbackContains(readback: String, required: String): Boolean {
     } || readback.contains(required)
 }
 
-private fun installFrameworkModules(context: Context, onProgress: (String) -> Unit): String {
-    val modules = listOf(
-        // Install the mounting metamodule before the frameworks that use it.
-        FrameworkAsset("Magic Mount-rs", "magic_mount_rs-4.2.0-980-universal.zip", MAGIC_MOUNT_RS_SHA256),
-        FrameworkAsset("NeoZygisk", "NeoZygisk-v2.4-289-release.zip", NEOZYGISK_SHA256),
-        FrameworkAsset("Vector", "Vector-v2.2-3080-Release.zip", VECTOR_SHA256),
-    )
+private fun installFrameworkModules(
+    context: Context,
+    modules: List<FrameworkAsset>,
+    successMessage: Int,
+    onProgress: (String) -> Unit,
+): String {
     for (module in modules) {
         val path = "/data/local/tmp/${module.assetName.lowercase()}"
         try {
@@ -554,10 +601,63 @@ private fun installFrameworkModules(context: Context, onProgress: (String) -> Un
             if (module.label == "Vector") runRoot("rm -f /data/local/tmp/vector-manager.apk")
         }
     }
-    return context.getString(R.string.message_frameworks_installed)
+    return context.getString(successMessage)
 }
 
 private data class FrameworkAsset(val label: String, val assetName: String, val sha256: String)
+
+private enum class NfcTool(val labelResource: Int, val assetName: String, val sha256: String) {
+    PROVIDER(
+        R.string.nfc_provider_name,
+        "galaxy_watch_nfc_provide-v1.0.8.zip",
+        "ca8418092ff7c662d03334017ceafbfc9f3b19485d12e5f207bf50a27eb2a6b0",
+    ),
+    WEAR_NFC(
+        R.string.nfc_wearnfc_name,
+        "WearNFC-v2.5-wear.apk",
+        "18ea851193a1d27d39d4fb48e5c58f82fd8315b025627dcc6a06a0a6e1e9365f",
+    ),
+}
+
+private suspend fun installBundledNfcTool(
+    context: Context,
+    tool: NfcTool,
+    onProgress: suspend (String) -> Unit,
+): String {
+    val label = context.getString(tool.labelResource)
+    val path = "/data/local/tmp/gwh-${tool.assetName}"
+    val root = runRoot("id -u")
+    if (root.exitCode != 0 || root.output.trim() != "0") {
+        return context.getString(R.string.error_root_unavailable, root.output.ifBlank { context.getString(R.string.error_permission_denied) })
+    }
+    if (tool == NfcTool.PROVIDER && runRoot("test -x $KSU").exitCode != 0) {
+        return context.getString(R.string.nfc_error_ksud_missing)
+    }
+    try {
+        if (!writeAssetAsRoot(context, tool.assetName, path, tool.sha256)) {
+            return context.getString(R.string.nfc_error_asset_staging, label)
+        }
+        onProgress(context.getString(R.string.nfc_installing, label))
+        val command = when (tool) {
+            NfcTool.PROVIDER -> "$KSU module install ${shellQuote(path)}"
+            NfcTool.WEAR_NFC -> "chmod 0644 ${shellQuote(path)} && pm install -r --user ${android.os.Process.myUid() / 100_000} ${shellQuote(path)}"
+        }
+        val install = runRoot(command)
+        if (install.exitCode != 0) {
+            return context.getString(R.string.error_module_install_failed, label, install.output.ifBlank { "exit ${install.exitCode}" })
+        }
+        return context.getString(
+            when (tool) {
+                NfcTool.PROVIDER -> R.string.nfc_provider_installed
+                NfcTool.WEAR_NFC -> R.string.nfc_wearnfc_installed
+            },
+        )
+    } catch (error: Exception) {
+        return context.getString(R.string.error_module_failed, label, error.message ?: error.javaClass.simpleName)
+    } finally {
+        runRoot("rm -f ${shellQuote(path)}")
+    }
+}
 
 private fun writeAssetAsRoot(context: Context, asset: String, destination: String, expectedSha256: String): Boolean {
     val process = ProcessBuilder("su", "-c", "cat > ${shellQuote(destination)}").redirectErrorStream(true).start()

@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
@@ -28,11 +29,13 @@ import com.gohj99.galaxywatchhelper.R
 import com.gohj99.galaxywatchhelper.ui.Destinations
 import com.gohj99.galaxywatchhelper.ui.LocalNavController
 import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
+import com.gohj99.galaxywatchhelper.runtime.UpdateManager
 
 @Composable
 internal fun SettingsPage() {
     val state = LocalMainScreenState.current
     val navController = LocalNavController.current
+    val context = LocalContext.current
     LaunchedEffect(state) { state.refreshStatus() }
 
     SettingsMenuPage(
@@ -41,6 +44,11 @@ internal fun SettingsPage() {
         onSideKey = { navController?.navigate(Destinations.WALLET_REDIRECTION) },
         onFreecess = { navController?.navigate(Destinations.FREECESS_SETTINGS) },
         onWearVpn = { navController?.navigate(Destinations.WEAR_VPN_SETTINGS) },
+        onNfcTools = { navController?.navigate(Destinations.NFC_TOOLS) },
+        onUpdate = {
+            UpdateManager.checkForUpdates(context)
+            navController?.navigate(Destinations.UPDATE)
+        },
         onAbout = { navController?.navigate(Destinations.ABOUT) },
     )
 }
@@ -91,6 +99,8 @@ private fun SettingsMenuPage(
     onSideKey: () -> Unit,
     onFreecess: () -> Unit,
     onWearVpn: () -> Unit,
+    onNfcTools: () -> Unit,
+    onUpdate: () -> Unit,
     onAbout: () -> Unit,
 ) {
     val listState = rememberTransformingLazyColumnState()
@@ -121,7 +131,7 @@ private fun SettingsMenuPage(
                     enabled = !state.busy,
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
-                ) { Text(stringResource(R.string.action_install_frameworks)) }
+                ) { Text(stringResource(R.string.installer_title)) }
             }
             item {
                 TitleCard(
@@ -154,6 +164,25 @@ private fun SettingsMenuPage(
                     onClick = onWearVpn,
                     enabled = !state.busy,
                     title = { Text(stringResource(R.string.wear_vpn_title)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = onNfcTools,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.nfc_tools_title)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = onUpdate,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.update_title)) },
+                    subtitle = { Text(stringResource(R.string.update_settings_summary)) },
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 )
