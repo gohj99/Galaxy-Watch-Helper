@@ -1,0 +1,137 @@
+package com.gohj99.galaxywatchhelper.ui.main.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import com.gohj99.galaxywatchhelper.R
+import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
+import com.gohj99.galaxywatchhelper.utils.WebViewManager
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun WebViewSettingsPage() {
+    val manager = WebViewManager
+    val modules = LocalMainScreenState.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberTransformingLazyColumnState()
+    val overscroll = rememberOverscrollEffect()
+    val transformation = rememberTransformationSpec()
+    LaunchedEffect(Unit) { manager.refresh(); modules.refreshStatus(context) }
+    val status = manager.status
+    val available = status.hasRoot && !manager.busy && !modules.busy
+    ScreenScaffold(scrollState = listState, overscrollEffect = overscroll) { padding ->
+        TransformingLazyColumn(
+            state = listState,
+            rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
+            overscrollEffect = overscroll,
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            item { ListHeader { Text(stringResource(R.string.webview_title)) } }
+            item {
+                Text(stringResource(R.string.webview_summary), style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            }
+            item {
+                TitleCard(
+                    onClick = { scope.launch { manager.install(context) } }, enabled = available,
+                    title = { Text(stringResource(R.string.webview_download_install)) },
+                    subtitle = { Text(stringResource(R.string.webview_download_summary)) },
+                    transformation = SurfaceTransformation(transformation),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                )
+            }
+            if (status.installed && status.protocolSupported) {
+                item {
+                    SwitchButton(
+                        checked = status.requestedMode == "enhanced",
+                        onCheckedChange = { enabled -> scope.launch { manager.setEnhanced(context, enabled) } },
+                        enabled = available,
+                        label = { Text(stringResource(R.string.webview_enhanced)) },
+                        secondaryLabel = { Text(stringResource(R.string.webview_enhanced_summary)) },
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                    )
+                }
+                if (status.pending || status.bootMode != status.requestedMode) {
+                    item { Text(stringResource(R.string.webview_reboot_pending), style = MaterialTheme.typography.bodySmall) }
+                }
+                if (!status.pending) {
+                    item {
+                        TitleCard(
+                            onClick = { scope.launch { manager.repairProvider(context) } }, enabled = available,
+                            title = { Text(stringResource(R.string.webview_repair_provider)) },
+                            subtitle = { Text(stringResource(if (status.dataProvider) R.string.webview_data_ready else R.string.webview_data_pending)) },
+                            transformation = SurfaceTransformation(transformation),
+                            modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        )
+                    }
+                    item {
+                        TitleCard(
+                            onClick = { scope.launch { manager.diagnostics(context) } }, enabled = available,
+                            title = { Text(stringResource(R.string.webview_diagnostics)) },
+                            transformation = SurfaceTransformation(transformation),
+                            modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                        )
+                    }
+                }
+            } else if (status.installed) {
+                item { Text(stringResource(R.string.webview_upgrade_required)) }
+            }
+            item {
+                TitleCard(
+                    onClick = { scope.launch { manager.refresh(); modules.refreshStatus(context) } },
+                    enabled = !manager.busy && !modules.busy,
+                    title = { Text(stringResource(R.string.webview_refresh)) },
+                    transformation = SurfaceTransformation(transformation),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = { scope.launch { modules.rebootDevice(context) } }, enabled = available,
+                    title = { Text(stringResource(R.string.webview_reboot)) },
+                    transformation = SurfaceTransformation(transformation),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                )
+            }
+            item {
+                Text(stringResource(when {
+                    !status.installed -> R.string.webview_module_missing
+                    status.disabled -> R.string.webview_disabled
+                    status.bootMode == "enhanced" && !status.pending -> R.string.webview_boot_enhanced
+                    else -> R.string.webview_boot_basic
+                }), style = MaterialTheme.typography.bodySmall)
+            }
+            if (modules.notice.isNotBlank()) item { Text(modules.notice, style = MaterialTheme.typography.bodySmall) }
+            if (manager.notice.isNotBlank()) item { Text(manager.notice, style = MaterialTheme.typography.bodySmall) }
+            if (!status.hasRoot) item { Text(stringResource(R.string.status_root_required)) }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}

@@ -47,6 +47,7 @@ class SystemServerHook : IXposedHookLoadPackage {
         HookRuntimeStatus.markSystemInjected(load.classLoader)
         WearVpnRestore.onSystemServerEntry(load.classLoader)
         WearVpnConfirmationRedirect.onSystemServerEntry(load.classLoader)
+        WearWebViewHooks.onSystemServerEntry(load.classLoader)
         installSideKeyHook(load)
         installFreecessHook(load)
     }

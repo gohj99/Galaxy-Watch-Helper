@@ -5,6 +5,22 @@ Vector v2.2-3080 KernelSU release ZIPs in `app/src/main/assets`. The GWH APK its
 module: it contains the **Side Key Hook** and optional **App Freeze Fix**
 diagnostics, and declares Android System plus its own package as its Vector scopes.
 
+**Settings → WebView support** downloads WearOS-Webview from the
+[`gohj99/WearOS-Webview` GitHub Releases](https://github.com/gohj99/WearOS-Webview/releases).
+GWH verifies the release checksum and module protocol, installs through KernelSU,
+and configures enhanced mode in the staged module before its first reboot. Only
+the normal module activation reboot is needed; no extra mode-selection reboot.
+The WebView ZIP, APK, native bridges and helper JAR are not bundled in GWH.
+The module automatically installs its provider as a system-app update in
+`/data/app` after boot. The page can retry this installation, switch modes, and
+show diagnostics. Standalone module installation retains basic mode and requires
+disabling app module unmount. See [implementation and validation status](docs/wear-webview.md).
+
+Every successful signed Actions build uploads its APK and version metadata as a
+30-day artifact, including builds whose `versionName` or `versionCode` already
+appears in a GitHub Release. Those duplicate versions do not create or overwrite
+a Release. A new version publishes a Release after uploading the same artifact.
+
 The installer provides two separate buttons using `/data/adb/ksud module install`:
 
 1. Install Magic Mount-rs, then reboot the watch.

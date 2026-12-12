@@ -70,6 +70,17 @@ object ModuleManager {
     var busy by mutableStateOf(false)
         private set
 
+    /** Serialize downloaded module operations with the existing root installers. */
+    internal fun beginExternalOperation(): Boolean {
+        if (busy) return false
+        busy = true
+        return true
+    }
+
+    internal fun endExternalOperation() {
+        busy = false
+    }
+
     suspend fun refreshStatus(context: Context? = null) {
         context?.let { appContext = it.applicationContext }
         val refreshed = withContext(Dispatchers.IO) { readModuleStatus(appContext) }

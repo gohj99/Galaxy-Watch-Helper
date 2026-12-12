@@ -45,6 +45,7 @@ internal fun SettingsPage() {
         onFreecess = { navController?.navigate(Destinations.FREECESS_SETTINGS) },
         onWearVpn = { navController?.navigate(Destinations.WEAR_VPN_SETTINGS) },
         onNfcTools = { navController?.navigate(Destinations.NFC_TOOLS) },
+        onWebView = { navController?.navigate(Destinations.WEBVIEW_SETTINGS) },
         onUpdate = {
             UpdateManager.checkForUpdates(context)
             navController?.navigate(Destinations.UPDATE)
@@ -100,6 +101,7 @@ private fun SettingsMenuPage(
     onFreecess: () -> Unit,
     onWearVpn: () -> Unit,
     onNfcTools: () -> Unit,
+    onWebView: () -> Unit,
     onUpdate: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -173,6 +175,15 @@ private fun SettingsMenuPage(
                     onClick = onNfcTools,
                     enabled = !state.busy,
                     title = { Text(stringResource(R.string.nfc_tools_title)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = onWebView,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.webview_title)) },
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 )

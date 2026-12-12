@@ -26,20 +26,9 @@ jobs:
 
       - name: Check release version
         id: version
-        run: |
-          version=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts)
-          if [[ ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
-            echo '::error::Expected a single versionName in app/build.gradle.kts.'
-            exit 1
-          fi
-          tag="v$version"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if git show-ref --verify --quiet "refs/tags/$tag"; then
-            echo 'should_release=false' >> "$GITHUB_OUTPUT"
-            echo "Tag $tag already exists. Building without publishing."
-          else
-            echo 'should_release=true' >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release_version.py
 
       - uses: actions/setup-java@v6
         with:
@@ -76,9 +65,10 @@ jobs:
           KEYSTORE_PATH="$keystore" bash ./gradlew :app:assembleRelease --no-configuration-cache
 
       - name: Prepare release files
-        if: steps.version.outputs.should_release == 'true'
         env:
           TAG: ${{ steps.version.outputs.tag }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: |
           name="${GITHUB_REPOSITORY#*/}-$TAG"
           mkdir -p dist
@@ -87,6 +77,26 @@ jobs:
           if [[ -f "$mapping" ]]; then
             cp "$mapping" "dist/$name-mapping.txt"
           fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          metadata = {
+              "versionName": os.environ["VERSION_NAME"],
+              "versionCode": int(os.environ["VERSION_CODE"]),
+              "commit": os.environ["GITHUB_SHA"],
+          }
+          Path("dist/version.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+          PY
+
+      - name: Upload signed build to Actions artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Galaxy-Watch-Helper-${{ steps.version.outputs.tag }}-code${{ steps.version.outputs.version_code }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
 
       - name: Generate changelog
         if: steps.version.outputs.should_release == 'true'
