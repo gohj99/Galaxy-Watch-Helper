@@ -18,8 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.TimeUnit
 
 private const val MIRROR_RELEASE_API = "https://api.github.gohj99.site/repos/gohj99/Galaxy-Watch-Helper/releases/latest"
@@ -215,24 +213,15 @@ object UpdateManager {
             return parseLatestRelease(readReleaseJson(OFFICIAL_RELEASE_API), context)
         } catch (error: Exception) {
             throw IllegalStateException(
-                "Release check failed on the mirror and GitHub: " + (error.message ?: error.javaClass.simpleName),
+                "Mirror: ${mirrorFailure?.message}; GitHub: ${error.message ?: error.javaClass.simpleName}",
                 mirrorFailure ?: error,
             )
         }
     }
 
     private fun readReleaseJson(apiUrl: String): JSONObject {
-        val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Galaxy-Watch-Helper-Android")
-        }
+        val connection = GitHubHttp.open(apiUrl)
         try {
-            if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("GitHub returned HTTP " + connection.responseCode)
-            }
             return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
@@ -303,24 +292,18 @@ object UpdateManager {
         val apk = File(directory, "Galaxy-Watch-Helper-" + safeVersion + ".apk")
         var lastFailure: Exception? = null
         for (url in listOf(release.apkUrl, release.fallbackApkUrl).distinct()) {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 60_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Galaxy-Watch-Helper-Android")
-            }
+            var connection: java.net.HttpURLConnection? = null
             try {
-                if (connection.responseCode !in 200..299) {
-                    throw IllegalStateException("APK download failed with HTTP " + connection.responseCode)
-                }
-                connection.inputStream.use { input -> apk.outputStream().use { output -> input.copyTo(output) } }
+                val opened = GitHubHttp.open(url)
+                connection = opened
+                opened.inputStream.use { input -> apk.outputStream().use { output -> input.copyTo(output) } }
                 if (apk.length() == 0L) throw IllegalStateException("Downloaded APK is empty")
                 return apk
             } catch (error: Exception) {
                 lastFailure = error
                 apk.delete()
             } finally {
-                connection.disconnect()
+                connection?.disconnect()
             }
         }
         throw IllegalStateException(

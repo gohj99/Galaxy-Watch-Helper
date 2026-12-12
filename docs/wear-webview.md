@@ -5,10 +5,18 @@
 GWH 新增设置入口、GitHub 下载管理和系统侧 Xposed 生命周期诊断。全部 WebView 二进制
 仍由 WearOS-Webview 模块提供，GWH 不增加 WebView ZIP/APK/SO/JAR assets。
 
-下载来源固定为 `https://api.github.com/repos/gohj99/WearOS-Webview/releases/latest`。
+优先读取 GitHub 已发布资产
+`https://github.com/gohj99/WearOS-Webview/releases/latest/download/update.json`，
+避免匿名 REST API 配额影响模块下载；旧版 Release 缺少该文件时，回退到
+`https://api.github.com/repos/gohj99/WearOS-Webview/releases/latest`。
 只接受本仓库的稳定 Release 资产，验证 `SHA256SUMS`、大小、模块 ID 和
 `webviewProtocol=1`，不把旧的 0.3.x 包作为增强模块安装。模块的 payload 预检保持启用。
 新版模块必须先发布到 GitHub，下载按钮才会取得支持该协议的版本；对应模块版本为 0.4.0。
+
+网络请求不附带 GitHub token，API 使用 JSON Accept，文件下载使用通用 Accept。
+统一禁止缓存，并在签名资产地址返回 401/403 时从原始地址重新获取一次重定向。
+错误提示包含原始请求的 host/path、失败 host、HTTP 状态及 API 限流信息，不显示签名
+URL 的查询参数。浏览器 UA 不能解除 API 配额，下载仍执行 SHA-256 与协议校验。
 
 安装成功后，GWH 调用待生效模块的 `control.sh enhanced`。模块在第一次重启前就完成
 公共库配置生成；`post-fs-data.sh` 在下次挂载前再次准备配置。此处的“一次重启”是正常

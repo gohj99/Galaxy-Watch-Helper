@@ -5,14 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.gohj99.galaxywatchhelper.R
+import com.gohj99.galaxywatchhelper.runtime.GitHubHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -46,34 +45,14 @@ object WebViewManager {
 
     suspend fun install(context: Context) = operation(context) {
         progress(context.getString(R.string.webview_downloading))
-        val release = JSONObject(readText(WebViewModuleContract.RELEASE_API, 1024 * 1024))
-        check(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "No stable module release" }
-        val assets = release.getJSONArray("assets")
-        var zipUrl: String? = null
-        var zipName: String? = null
-        var checksumUrl: String? = null
-        var advertisedSize = 0L
-        for (index in 0 until assets.length()) {
-            val asset = assets.getJSONObject(index)
-            val name = asset.getString("name")
-            if (Regex("WearOS-Webview-[A-Za-z0-9._+-]+\\.zip").matches(name)) {
-                check(zipUrl == null) { "Release has multiple module ZIPs" }
-                zipUrl = WebViewModuleContract.assetUrl(asset.getString("browser_download_url"))
-                zipName = name
-                advertisedSize = asset.getLong("size")
-            }
-            if (name == "SHA256SUMS") checksumUrl = WebViewModuleContract.assetUrl(asset.getString("browser_download_url"))
-        }
-        val source = checkNotNull(zipUrl) { "Release module ZIP missing" }
-        check(advertisedSize in 1..WebViewModuleContract.MAX_ZIP_BYTES) { "Invalid module size" }
+        val module = latestModule()
         val expected = WebViewModuleContract.checksum(
-            readText(checkNotNull(checksumUrl) { "Release SHA256SUMS missing" }, 64 * 1024),
-            checkNotNull(zipName),
+            readText(module.checksumUrl, 64 * 1024), module.name,
         )
         val cache = File(context.cacheDir, "webview-module.zip")
         val rootZip = "/data/local/tmp/gwh-webview-${android.os.Process.myPid()}.zip"
         try {
-            download(source, cache, advertisedSize)
+            download(module.url, cache, module.size)
             check(cache.inputStream().use { input ->
                 val hash = MessageDigest.getInstance("SHA-256")
                 val buffer = ByteArray(64 * 1024)
@@ -168,18 +147,48 @@ object WebViewManager {
         )
     }
 
-    private fun connection(url: String): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
-        check(url.startsWith("https://")) { "HTTPS is required" }
-        connectTimeout = 15_000
-        readTimeout = 60_000
-        setRequestProperty("User-Agent", "GalaxyWatchHelper-WebView")
-        setRequestProperty("Accept", "application/vnd.github+json")
+    private data class ModuleRelease(val url: String, val name: String, val checksumUrl: String, val size: Long?)
+
+    private fun latestModule(): ModuleRelease {
+        val feedError = try {
+            // This published asset avoids GitHub's anonymous REST API rate limit.
+            val feed = JSONObject(readText(WebViewModuleContract.UPDATE_JSON, 64 * 1024))
+            val version = feed.getString("version")
+            check(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(version)) { "Invalid module feed version" }
+            val name = "WearOS-Webview-$version.zip"
+            val source = WebViewModuleContract.assetUrl(feed.getString("zipUrl"))
+            check(source.endsWith("/v$version/$name")) { "Module feed version and download differ" }
+            return ModuleRelease(source, name, source.substringBeforeLast('/') + "/SHA256SUMS", null)
+        } catch (error: Exception) { error }
+        // Compatibility with an older Release that does not publish update.json.
+        try {
+            val release = JSONObject(readText(WebViewModuleContract.RELEASE_API, 1024 * 1024))
+            check(!release.optBoolean("draft") && !release.optBoolean("prerelease")) { "No stable module release" }
+            val assets = release.getJSONArray("assets")
+            var module: ModuleRelease? = null
+            var checksumUrl: String? = null
+            for (index in 0 until assets.length()) {
+                val asset = assets.getJSONObject(index)
+                val name = asset.getString("name")
+                if (Regex("WearOS-Webview-[A-Za-z0-9._+-]+\\.zip").matches(name)) {
+                    check(module == null) { "Release has multiple module ZIPs" }
+                    val size = asset.getLong("size")
+                    check(size in 1..WebViewModuleContract.MAX_ZIP_BYTES) { "Invalid module size" }
+                    module = ModuleRelease(WebViewModuleContract.assetUrl(asset.getString("browser_download_url")), name, "", size)
+                }
+                if (name == "SHA256SUMS") checksumUrl = WebViewModuleContract.assetUrl(asset.getString("browser_download_url"))
+            }
+            return checkNotNull(module) { "Release module ZIP missing" }.copy(
+                checksumUrl = checkNotNull(checksumUrl) { "Release SHA256SUMS missing" },
+            )
+        } catch (error: Exception) {
+            throw IllegalStateException("Module feed: ${feedError.message}; Release API: ${error.message}", error)
+        }
     }
 
     private fun readText(url: String, limit: Int): String {
-        val connection = connection(url)
+        val connection = GitHubHttp.open(url)
         try {
-            check(connection.responseCode == 200) { "GitHub HTTP ${connection.responseCode}" }
             return connection.inputStream.use { input ->
                 val bytes = input.readBytesBounded(limit)
                 String(bytes, Charsets.UTF_8)
@@ -199,10 +208,11 @@ object WebViewManager {
         return output.toByteArray()
     }
 
-    private suspend fun download(url: String, file: File, expectedSize: Long) {
-        val connection = connection(url)
+    private suspend fun download(url: String, file: File, advertisedSize: Long?) {
+        val connection = GitHubHttp.open(url)
         try {
-            check(connection.responseCode == 200) { "Download HTTP ${connection.responseCode}" }
+            val expectedSize = advertisedSize ?: connection.contentLengthLong.takeIf { it > 0 }
+            check(expectedSize == null || expectedSize <= WebViewModuleContract.MAX_ZIP_BYTES) { "Invalid module size" }
             var total = 0L
             var lastPercent = -1
             connection.inputStream.use { input -> file.outputStream().use { output ->
@@ -211,16 +221,16 @@ object WebViewManager {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
-                    check(total <= expectedSize) { "Module exceeds release size" }
+                    check(total <= WebViewModuleContract.MAX_ZIP_BYTES && (expectedSize == null || total <= expectedSize)) { "Module exceeds release size" }
                     output.write(buffer, 0, count)
-                    val percent = (total * 100 / expectedSize).toInt()
-                    if (percent / 5 != lastPercent / 5 || lastPercent < 0) {
+                    val percent = if (expectedSize != null) (total * 100 / expectedSize).toInt() else -1
+                    if (percent >= 0 && (percent / 5 != lastPercent / 5 || lastPercent < 0)) {
                         progress("$percent%")
                         lastPercent = percent
                     }
                 }
             } }
-            check(total == expectedSize) { "Incomplete module download" }
+            check(total > 0 && (expectedSize == null || total == expectedSize)) { "Incomplete module download" }
         } finally { connection.disconnect() }
     }
 

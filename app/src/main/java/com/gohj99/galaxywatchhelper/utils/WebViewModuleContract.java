@@ -10,6 +10,7 @@ import java.util.zip.ZipFile;
 public final class WebViewModuleContract {
     public static final String RELEASE_API = "https://api.github.com/repos/gohj99/WearOS-Webview/releases/latest";
     public static final String RELEASE_PAGE = "https://github.com/gohj99/WearOS-Webview/releases";
+    public static final String UPDATE_JSON = RELEASE_PAGE + "/latest/download/update.json";
     public static final long MAX_ZIP_BYTES = 512L * 1024 * 1024;
 
     private WebViewModuleContract() {}
