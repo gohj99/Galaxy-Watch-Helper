@@ -191,6 +191,16 @@
     <string name="webview_refresh">刷新状态</string>
     <string name="webview_reboot">重启手表</string>
     <string name="webview_downloading">正在从 GitHub 检查并下载 WearOS-Webview…</string>
+    <string name="webview_progress_checking">正在检查模块版本…</string>
+    <string name="webview_progress_connecting">正在连接下载…</string>
+    <string name="webview_progress_downloading">正在下载模块</string>
+    <string name="webview_progress_verifying">正在校验下载文件…</string>
+    <string name="webview_progress_copying">正在准备安装…</string>
+    <string name="webview_progress_installing">正在安装模块…</string>
+    <string name="webview_progress_configuring">正在配置增强模式…</string>
+    <string name="webview_progress_percent">%1$d%%</string>
+    <string name="webview_progress_bytes">%1$s / %2$s</string>
+    <string name="webview_progress_bytes_unknown">已下载 %1$s · 总大小未知</string>
     <string name="webview_installing">正在校验并安装 WearOS-Webview…</string>
     <string name="webview_installed">模块已安装，增强模式已配置。重启一次，开机后自动安装 WebView；仍需在开启撤销模块修改时测试实际渲染。</string>
     <string name="webview_mode_saved">模式已保存，下次重启生效。现有应用的库映射将在重启后更新。</string>

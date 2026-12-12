@@ -1,9 +1,13 @@
 package com.gohj99.galaxywatchhelper.ui.main.settings
 
+import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +22,8 @@ import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.LinearProgressIndicator
+import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
@@ -29,6 +35,8 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import com.gohj99.galaxywatchhelper.R
 import com.gohj99.galaxywatchhelper.utils.LocalMainScreenState
 import com.gohj99.galaxywatchhelper.utils.WebViewManager
+import com.gohj99.galaxywatchhelper.utils.WebViewInstallProgress
+import com.gohj99.galaxywatchhelper.utils.WebViewInstallStage
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,15 +65,22 @@ internal fun WebViewSettingsPage() {
                 Text(stringResource(R.string.webview_summary), style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
-            item {
-                TitleCard(
-                    onClick = { scope.launch { manager.install(context) } }, enabled = available,
-                    title = { Text(stringResource(R.string.webview_download_install)) },
-                    subtitle = { Text(stringResource(R.string.webview_download_summary)) },
-                    transformation = SurfaceTransformation(transformation),
-                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
-                )
+            item(key = "webview_installer") {
+                val progress = manager.installProgress
+                if (progress != null) {
+                    WebViewInstallProgressContent(progress,
+                        Modifier.fillMaxWidth().transformedHeight(this, transformation))
+                } else {
+                    TitleCard(
+                        onClick = { scope.launch { manager.install(context) } }, enabled = available,
+                        title = { Text(stringResource(R.string.webview_download_install)) },
+                        subtitle = { Text(stringResource(R.string.webview_download_summary)) },
+                        transformation = SurfaceTransformation(transformation),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
+                    )
+                }
             }
+            if (manager.notice.isNotBlank()) item { Text(manager.notice, style = MaterialTheme.typography.bodySmall) }
             if (status.installed && status.protocolSupported) {
                 item {
                     SwitchButton(
@@ -129,9 +144,51 @@ internal fun WebViewSettingsPage() {
                 }), style = MaterialTheme.typography.bodySmall)
             }
             if (modules.notice.isNotBlank()) item { Text(modules.notice, style = MaterialTheme.typography.bodySmall) }
-            if (manager.notice.isNotBlank()) item { Text(manager.notice, style = MaterialTheme.typography.bodySmall) }
             if (!status.hasRoot) item { Text(stringResource(R.string.status_root_required)) }
             item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun WebViewInstallProgressContent(progress: WebViewInstallProgress, modifier: Modifier) {
+    val context = LocalContext.current
+    val label = stringResource(when (progress.stage) {
+        WebViewInstallStage.CHECKING -> R.string.webview_progress_checking
+        WebViewInstallStage.CONNECTING -> R.string.webview_progress_connecting
+        WebViewInstallStage.DOWNLOADING -> R.string.webview_progress_downloading
+        WebViewInstallStage.VERIFYING -> R.string.webview_progress_verifying
+        WebViewInstallStage.COPYING -> R.string.webview_progress_copying
+        WebViewInstallStage.INSTALLING -> R.string.webview_progress_installing
+        WebViewInstallStage.CONFIGURING -> R.string.webview_progress_configuring
+    })
+    val fraction = progress.fraction
+    Column(
+        modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        if (progress.stage == WebViewInstallStage.DOWNLOADING && fraction != null) {
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            // Download completion is separate from verification and installation.
+            val percent = progress.totalBytes?.let {
+                (progress.downloadedBytes * 100 / it).coerceIn(0L, 100L).toInt()
+            } ?: 0
+            Text(stringResource(R.string.webview_progress_percent, percent))
+        } else {
+            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+        }
+        if (progress.stage == WebViewInstallStage.DOWNLOADING) {
+            val downloaded = Formatter.formatShortFileSize(context, progress.downloadedBytes)
+            val total = progress.totalBytes
+            Text(
+                if (total != null) stringResource(R.string.webview_progress_bytes, downloaded,
+                    Formatter.formatShortFileSize(context, total))
+                else stringResource(R.string.webview_progress_bytes_unknown, downloaded),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

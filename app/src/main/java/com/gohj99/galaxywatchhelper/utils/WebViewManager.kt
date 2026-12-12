@@ -1,6 +1,7 @@
 package com.gohj99.galaxywatchhelper.utils
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,21 @@ data class WebViewStatus(
     val details: String = "",
 )
 
+enum class WebViewInstallStage {
+    CHECKING, CONNECTING, DOWNLOADING, VERIFYING, COPYING, INSTALLING, CONFIGURING,
+}
+
+data class WebViewInstallProgress(
+    val stage: WebViewInstallStage,
+    val downloadedBytes: Long = 0,
+    val totalBytes: Long? = null,
+) {
+    val fraction: Float?
+        get() = totalBytes?.takeIf { it > 0 }?.let {
+            (downloadedBytes.toDouble() / it).toFloat().coerceIn(0f, 1f)
+        }
+}
+
 /** Downloads the module from its repository; all WebView binaries stay in that module. */
 object WebViewManager {
     private const val ACTIVE = "/data/adb/modules/wearos_webview"
@@ -38,13 +54,15 @@ object WebViewManager {
         private set
     var notice by mutableStateOf("")
         private set
+    var installProgress by mutableStateOf<WebViewInstallProgress?>(null)
+        private set
 
     suspend fun refresh() {
         status = withContext(Dispatchers.IO) { readStatus() }
     }
 
     suspend fun install(context: Context) = operation(context) {
-        progress(context.getString(R.string.webview_downloading))
+        progress(WebViewInstallStage.CHECKING)
         val module = latestModule()
         val expected = WebViewModuleContract.checksum(
             readText(module.checksumUrl, 64 * 1024), module.name,
@@ -53,6 +71,7 @@ object WebViewManager {
         val rootZip = "/data/local/tmp/gwh-webview-${android.os.Process.myPid()}.zip"
         try {
             download(module.url, cache, module.size)
+            progress(WebViewInstallStage.VERIFYING)
             check(cache.inputStream().use { input ->
                 val hash = MessageDigest.getInstance("SHA-256")
                 val buffer = ByteArray(64 * 1024)
@@ -64,13 +83,15 @@ object WebViewManager {
                 hash.digest().joinToString("") { "%02x".format(it) }
             } == expected) { "Downloaded module checksum mismatch" }
             val metadata = WebViewModuleContract.inspect(cache)
-            progress(context.getString(R.string.webview_installing))
+            progress(WebViewInstallStage.COPYING)
             checked("id -u").also { check(it.trim() == "0") { "Root is required" } }
             // The streaming copy works even when root cannot traverse the app's private cache.
             upload(cache, rootZip)
             checked("test \"\$(sha256sum ${quote(rootZip)} | cut -d ' ' -f 1)\" = ${quote(expected)}")
+            progress(WebViewInstallStage.INSTALLING)
             checked("$KSU module install ${quote(rootZip)}", 240)
             val version = metadata.getProperty("version")
+            progress(WebViewInstallStage.CONFIGURING)
             // Configure only the exact newly installed version; never silently use an old module.
             try {
                 checked("d=$PENDING; [ -f \"\$d/module.prop\" ] || d=$ACTIVE; " +
@@ -107,24 +128,31 @@ object WebViewManager {
         if (busy || !ModuleManager.beginExternalOperation()) return
         busy = true
         notice = ""
+        installProgress = null
         try {
             // Accepted installs continue if the settings page is dismissed.
             withContext(NonCancellable) {
                 notice = withContext(Dispatchers.IO) { action() }
+                installProgress = null
                 refresh()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            installProgress = null
             notice = context.getString(R.string.webview_error, error.message ?: error.javaClass.simpleName)
             refresh()
         } finally {
+            installProgress = null
             busy = false
             ModuleManager.endExternalOperation()
         }
     }
 
-    private suspend fun progress(message: String) = withContext(Dispatchers.Main) { notice = message }
+    private suspend fun progress(stage: WebViewInstallStage, downloaded: Long = 0, total: Long? = null) =
+        withContext(Dispatchers.Main) {
+            installProgress = WebViewInstallProgress(stage, downloaded, total)
+        }
 
     private fun readStatus(): WebViewStatus {
         val result = root("id -u && " +
@@ -209,12 +237,14 @@ object WebViewManager {
     }
 
     private suspend fun download(url: String, file: File, advertisedSize: Long?) {
+        progress(WebViewInstallStage.CONNECTING)
         val connection = GitHubHttp.open(url)
         try {
             val expectedSize = advertisedSize ?: connection.contentLengthLong.takeIf { it > 0 }
             check(expectedSize == null || expectedSize <= WebViewModuleContract.MAX_ZIP_BYTES) { "Invalid module size" }
             var total = 0L
-            var lastPercent = -1
+            var lastProgressAt = SystemClock.elapsedRealtime()
+            progress(WebViewInstallStage.DOWNLOADING, total, expectedSize)
             connection.inputStream.use { input -> file.outputStream().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
@@ -223,14 +253,15 @@ object WebViewManager {
                     total += count
                     check(total <= WebViewModuleContract.MAX_ZIP_BYTES && (expectedSize == null || total <= expectedSize)) { "Module exceeds release size" }
                     output.write(buffer, 0, count)
-                    val percent = if (expectedSize != null) (total * 100 / expectedSize).toInt() else -1
-                    if (percent >= 0 && (percent / 5 != lastPercent / 5 || lastPercent < 0)) {
-                        progress("$percent%")
-                        lastPercent = percent
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastProgressAt >= 250) {
+                        progress(WebViewInstallStage.DOWNLOADING, total, expectedSize)
+                        lastProgressAt = now
                     }
                 }
             } }
             check(total > 0 && (expectedSize == null || total == expectedSize)) { "Incomplete module download" }
+            progress(WebViewInstallStage.DOWNLOADING, total, expectedSize)
         } finally { connection.disconnect() }
     }
 

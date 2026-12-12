@@ -191,6 +191,16 @@
     <string name="webview_refresh">Refresh status</string>
     <string name="webview_reboot">Reboot watch</string>
     <string name="webview_downloading">Checking and downloading WearOS-Webview from GitHub…</string>
+    <string name="webview_progress_checking">Checking module release…</string>
+    <string name="webview_progress_connecting">Connecting to download…</string>
+    <string name="webview_progress_downloading">Downloading module</string>
+    <string name="webview_progress_verifying">Verifying download…</string>
+    <string name="webview_progress_copying">Preparing installation…</string>
+    <string name="webview_progress_installing">Installing module…</string>
+    <string name="webview_progress_configuring">Configuring enhanced mode…</string>
+    <string name="webview_progress_percent">%1$d%%</string>
+    <string name="webview_progress_bytes">%1$s / %2$s</string>
+    <string name="webview_progress_bytes_unknown">Downloaded %1$s · total size unknown</string>
     <string name="webview_installing">Verifying and installing WearOS-Webview…</string>
     <string name="webview_installed">Module installed and enhanced mode prepared. Reboot once. WebView is installed automatically after boot; rendering still needs testing with app module unmount enabled.</string>
     <string name="webview_mode_saved">Mode saved for the next reboot. Existing apps keep their current library mappings until reboot.</string>
