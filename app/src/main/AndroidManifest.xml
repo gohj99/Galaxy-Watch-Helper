@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <queries>
         <intent>
@@ -9,7 +10,9 @@
     </queries>
 
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Root app management and VPN authorization include apps with no launcher Activity. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -68,6 +71,44 @@
                 android:excludeFromRecents="true"
                 android:noHistory="true"
                 android:theme="@style/AppTheme" />
+        <activity
+                android:name=".ui.documents.DocumentsActivity"
+                android:label="@string/documents_files_title"
+                android:exported="true"
+                android:excludeFromRecents="true"
+                android:taskAffinity=""
+                android:theme="@style/AppTheme" />
+        <!-- Explicit browsing stays available to GWH; implicit SAF discovery follows the setting. -->
+        <activity-alias
+                android:name=".DocumentsPicker"
+                android:targetActivity=".ui.documents.DocumentsActivity"
+                android:label="@string/documents_provider_title"
+                android:enabled="false"
+                android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <action android:name="android.intent.action.CREATE_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <provider
+                android:name=".documents.GwhDocumentsProvider"
+                android:authorities="com.gohj99.galaxywatchhelper.documents"
+                android:label="@string/documents_provider_title"
+                android:exported="true"
+                android:grantUriPermissions="true"
+                android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 
 </manifest>

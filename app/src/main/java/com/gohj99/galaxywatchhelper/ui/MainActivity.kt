@@ -23,6 +23,7 @@ import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessSettingsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WearVpnSettingsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.NfcToolsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.WebViewSettingsPage
+import com.gohj99.galaxywatchhelper.ui.main.settings.DocumentsProviderSettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.SettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletActivitySelectionRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletAppSelectionRoute
@@ -104,6 +105,9 @@ class MainActivity : ComponentActivity() {
                             }
                             composable(Destinations.WEBVIEW_SETTINGS) {
                                 WebViewSettingsPage()
+                            }
+                            composable(Destinations.DOCUMENTS_SETTINGS) {
+                                DocumentsProviderSettingsPage()
                             }
                             composable(Destinations.FREECESS_LOGS) {
                                 FreecessLogsRoute()

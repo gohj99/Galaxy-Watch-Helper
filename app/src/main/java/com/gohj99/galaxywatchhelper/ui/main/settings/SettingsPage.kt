@@ -46,6 +46,7 @@ internal fun SettingsPage() {
         onWearVpn = { navController?.navigate(Destinations.WEAR_VPN_SETTINGS) },
         onNfcTools = { navController?.navigate(Destinations.NFC_TOOLS) },
         onWebView = { navController?.navigate(Destinations.WEBVIEW_SETTINGS) },
+        onDocuments = { navController?.navigate(Destinations.DOCUMENTS_SETTINGS) },
         onUpdate = {
             UpdateManager.checkForUpdates(context)
             navController?.navigate(Destinations.UPDATE)
@@ -102,6 +103,7 @@ private fun SettingsMenuPage(
     onWearVpn: () -> Unit,
     onNfcTools: () -> Unit,
     onWebView: () -> Unit,
+    onDocuments: () -> Unit,
     onUpdate: () -> Unit,
     onAbout: () -> Unit,
 ) {
@@ -184,6 +186,16 @@ private fun SettingsMenuPage(
                     onClick = onWebView,
                     enabled = !state.busy,
                     title = { Text(stringResource(R.string.webview_title)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = onDocuments,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.documents_provider_title)) },
+                    subtitle = { Text(stringResource(R.string.documents_provider_menu_summary)) },
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 )

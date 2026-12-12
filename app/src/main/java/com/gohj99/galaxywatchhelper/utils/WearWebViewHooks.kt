@@ -1,5 +1,6 @@
 package com.gohj99.galaxywatchhelper.utils
 
+import android.annotation.SuppressLint
 import android.content.pm.PackageInfo
 import android.util.Log
 import de.robv.android.xposed.XC_MethodHook
@@ -9,6 +10,9 @@ import de.robv.android.xposed.XposedBridge
 internal object WearWebViewHooks {
     private const val TAG = "GWSystemServerHook"
 
+    // Only called after the Xposed entry verifies system_server/UID 1000. This injected
+    // platform diagnostic is outside app hidden-API enforcement; missing members are caught.
+    @SuppressLint("SoonBlockedPrivateApi")
     fun onSystemServerEntry(loader: ClassLoader) {
         try {
             val service = Class.forName("com.android.server.webkit.WebViewUpdateService", false, loader)

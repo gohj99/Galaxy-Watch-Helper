@@ -1,5 +1,17 @@
 # Galaxy Watch Helper
 
+**Settings → File management provider** enables GWH's root-backed storage provider
+and Xposed routing for opening files, saving documents and selecting folders.
+The page includes **Open file manager**, which opens a separate Wear Material 3
+Activity with folder navigation, file sharing, rename/delete and folder creation.
+Other apps receive standard Android file or persistent tree URI permissions for
+the selected content. The feature is off by default and uses GWH's existing
+Android System scope; reboot after installing/updating GWH to load the hook.
+No separate DocumentsUI APK or system role reassignment is required. Source and
+implementation notes are in [the DocumentsUI investigation](docs/wear-documentsui-analysis.md).
+Local debug assembly, all 27 unit tests and Android lint pass. On-device Xposed
+routing, proxy file descriptors and persistent SAF grants still need validation.
+
 The Wear OS app bundles the Magic Mount-rs v4.2.0-980, NeoZygisk v2.4-289 and
 Vector v2.2-3080 KernelSU release ZIPs in `app/src/main/assets`. The GWH APK itself is also the Xposed
 module: it contains the **Side Key Hook** and optional **App Freeze Fix**

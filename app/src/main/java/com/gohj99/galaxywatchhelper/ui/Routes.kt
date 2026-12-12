@@ -15,6 +15,7 @@ object Destinations {
     const val WEAR_VPN_SETTINGS = "wear_vpn_settings"
     const val NFC_TOOLS = "nfc_tools"
     const val WEBVIEW_SETTINGS = "webview_settings"
+    const val DOCUMENTS_SETTINGS = "documents_settings"
     const val FREECESS_LOGS = "freecess_logs"
     const val FREECESS_LOG_DETAIL = "freecess_log_detail"
     const val FREECESS_LOG_DETAIL_ROUTE = "$FREECESS_LOG_DETAIL/{fileName}"
