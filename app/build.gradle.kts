@@ -13,8 +13,8 @@ android {
         applicationId = "com.gohj99.galaxywatchhelper"
         minSdk = 30
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
 
         // Package both payload ABIs. The app selects the helper and bootstrap
         // matching the device userspace at runtime.
