@@ -11,19 +11,21 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme as PhoneMaterialTheme
@@ -48,27 +50,34 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
+import androidx.wear.compose.material3.ButtonGroup
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
-import androidx.wear.compose.material3.TitleCard
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.gohj99.galaxywatchhelper.R
+import com.gohj99.galaxywatchhelper.documents.BrowserPaths
 import com.gohj99.galaxywatchhelper.documents.GwhDocuments
 import com.gohj99.galaxywatchhelper.documents.RootDocument
 import com.gohj99.galaxywatchhelper.documents.RootDocumentBackend
 import com.gohj99.galaxywatchhelper.ui.theme.GalaxyWatchHelperTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -97,10 +106,13 @@ class DocumentsActivity : ComponentActivity() {
         providerEnabled = GwhDocuments.enabled(this)
     }
 
-    private fun documentUri(id: String) = DocumentsContract.buildDocumentUri(GwhDocuments.AUTHORITY, id)
+    private fun documentUri(id: String): Uri {
+        GwhDocuments.relative(id)
+        return DocumentsContract.buildDocumentUri(GwhDocuments.AUTHORITY, id)
+    }
 
     private fun returnDocuments(ids: List<String>, mime: String, writable: Boolean = true) {
-        if (!GwhDocuments.enabled(this) || ids.isEmpty()) { setResult(RESULT_CANCELED); finish(); return }
+        if (!GwhDocuments.enabled(this) || ids.isEmpty() || ids.any { !it.startsWith(GwhDocuments.ROOT_DOCUMENT) }) { setResult(RESULT_CANCELED); finish(); return }
         val tree = intent.action == Intent.ACTION_OPEN_DOCUMENT_TREE
         val uris = ids.map { if (tree) DocumentsContract.buildTreeDocumentUri(GwhDocuments.AUTHORITY, it) else documentUri(it) }
         var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -149,32 +161,50 @@ class DocumentsActivity : ComponentActivity() {
         val tree = intent.action == Intent.ACTION_OPEN_DOCUMENT_TREE
         val multiple = !browse && !save && !tree && intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
         val scope = rememberCoroutineScope()
-        var folder by rememberSaveable { mutableStateOf(initialFolder()) }
+        var folder by rememberSaveable { mutableStateOf(if (browse) GwhDocuments.ROOT_DOCUMENT else initialFolder()) }
         var selection by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
         var name by rememberSaveable { mutableStateOf(intent.getStringExtra(Intent.EXTRA_TITLE)
             ?: getString(R.string.documents_default_name)) }
         var newFolder by rememberSaveable { mutableStateOf(false) }
         var newFolderName by rememberSaveable { mutableStateOf("") }
-        var files by remember { mutableStateOf<List<RootDocument>>(emptyList()) }
         var focused by remember { mutableStateOf<RootDocument?>(null) }
         var rename by remember { mutableStateOf(false) }
         var renameName by remember { mutableStateOf("") }
         var deleteConfirm by remember { mutableStateOf(false) }
-        var loading by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf("") }
+        var operationError by remember(folder) { mutableStateOf("") }
         var refresh by remember { mutableIntStateOf(0) }
         val listState = rememberTransformingLazyColumnState()
         val overscroll = rememberOverscrollEffect()
         val transform = rememberTransformationSpec()
+        val types = remember {
+            intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.takeIf { it.isNotEmpty() }
+                ?: arrayOf(intent.type ?: "*/*")
+        }
+        val directory = rememberDirectory(folder, refresh, enabled, browse,
+            include = { browse || (!save && !tree && matchesMime(it.mime, types)) },
+            onFileUri = { id -> folder = BrowserPaths.parent(id, null) ?: GwhDocuments.ROOT_DOCUMENT })
+        val system = folder.startsWith('/')
+        val parent = BrowserPaths.parent(folder, directory.systemStorage)
+        val loading = directory.loading
+        val error = operationError.ifEmpty { directory.error }
+        val folders = directory.rows.folders.toList()
+        val files = directory.rows.files.toList()
+        val selectedIds = remember(selection) { selection.toHashSet() }
+        var showSpinner by remember(directory) { mutableStateOf(false) }
+        LaunchedEffect(directory, loading) {
+            if (loading) delay(150)
+            showSpinner = loading
+        }
+        LaunchedEffect(folder, focused != null, newFolder) { listState.scrollToItem(0) }
 
         fun operation(block: suspend () -> Unit) {
             if (busy) return
             scope.launch {
-                busy = true; error = ""
+                busy = true; operationError = ""
                 try { block() }
                 catch (cancelled: CancellationException) { throw cancelled }
-                catch (failure: Exception) { error = failure.message ?: getString(R.string.documents_operation_failed) }
+                catch (failure: Exception) { operationError = failure.message ?: getString(R.string.documents_operation_failed) }
                 finally { busy = false }
             }
         }
@@ -184,26 +214,10 @@ class DocumentsActivity : ComponentActivity() {
             when {
                 newFolder -> newFolder = false
                 focused != null -> { focused = null; rename = false; deleteConfirm = false }
-                else -> folder = GwhDocuments.parent(folder)
+                else -> folder = parent ?: GwhDocuments.ROOT_DOCUMENT
             }
         }
 
-        LaunchedEffect(folder, refresh, enabled) {
-            files = emptyList(); error = ""
-            if (!enabled) return@LaunchedEffect
-            loading = true
-            try {
-                val location = withContext(Dispatchers.IO) { RootDocumentBackend.stat(this@DocumentsActivity, folder) }
-                if (!location.directory) { folder = GwhDocuments.parent(folder); return@LaunchedEffect }
-                files = withContext(Dispatchers.IO) { RootDocumentBackend.list(this@DocumentsActivity, folder) }
-                    .sortedWith(compareBy<RootDocument> { !it.directory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
-                listState.scrollToItem(0)
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { error = failure.message ?: getString(R.string.documents_operation_failed) }
-            finally { loading = false }
-        }
-
-        val visible = files.filter { it.directory || ((!save && !tree) && (browse || matchesMime(it.mime))) }
         val title = when {
             browse -> R.string.documents_files_title
             save -> R.string.documents_save_title
@@ -213,13 +227,12 @@ class DocumentsActivity : ComponentActivity() {
         ScreenScaffold(scrollState = listState, overscrollEffect = overscroll) { padding ->
             TransformingLazyColumn(state = listState, contentPadding = padding, overscrollEffect = overscroll,
                 rotaryScrollableBehavior = RotaryScrollableDefaults.behavior(listState),
-                verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                item {
-                    ListHeader { Text(stringResource(title), style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center) }
-                }
-                if (enabled && (loading || busy)) {
-                    item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!enabled || focused != null || !browse) {
+                    item {
+                        ListHeader { Text(stringResource(title), style = MaterialTheme.typography.titleLarge,
+                            textAlign = TextAlign.Center) }
+                    }
                 }
                 if (!enabled) {
                     item { Text(stringResource(R.string.documents_disabled_notice), style = MaterialTheme.typography.bodySmall) }
@@ -235,7 +248,10 @@ class DocumentsActivity : ComponentActivity() {
                             Formatter.formatShortFileSize(this@DocumentsActivity, file.size),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (rename) {
+                    if (file.system) {
+                        item { Text(file.id, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center) }
+                        item { Text(stringResource(R.string.documents_read_only), color = MaterialTheme.colorScheme.primary) }
+                    } else if (rename) {
                         item { NameField(renameName, { renameName = it }, stringResource(R.string.documents_name), !busy) }
                         item {
                             FileButton(stringResource(R.string.documents_rename), !busy && renameName.isNotBlank(), primary = true) {
@@ -284,14 +300,33 @@ class DocumentsActivity : ComponentActivity() {
                         focused = null; rename = false; deleteConfirm = false
                     } }
                 } else {
-                    item {
-                        val path = GwhDocuments.relative(folder)
-                        DocumentHeading(if (path.isEmpty()) getString(R.string.documents_storage) else path.substringAfterLast('/'),
-                            if (path.isEmpty()) getString(if (browse) R.string.documents_browse_hint else R.string.documents_storage_hint) else path,
-                            R.drawable.ic_documents_folder)
-                    }
-                    if (folder != GwhDocuments.ROOT_DOCUMENT) {
-                        item { FileButton(stringResource(R.string.documents_up), !busy) { folder = GwhDocuments.parent(folder) } }
+                    item { FolderHeading(folder, browse) }
+                    if (!newFolder) {
+                        if (browse && folder == GwhDocuments.ROOT_DOCUMENT) {
+                            item {
+                                Text(stringResource(R.string.documents_browse_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center)
+                            }
+                        }
+                        item {
+                            FolderActions(
+                                canGoUp = parent != null,
+                                system = system,
+                                create = browse || save || tree,
+                                busy = busy,
+                                canCreate = directory.error.isEmpty() && (!loading || folders.isNotEmpty() || files.isNotEmpty()),
+                                onUp = { parent?.let { folder = it } },
+                                onAction = {
+                                    when {
+                                        system -> folder = GwhDocuments.ROOT_DOCUMENT
+                                        browse || save || tree -> newFolder = true
+                                        else -> { operationError = ""; refresh++ }
+                                    }
+                                },
+                            )
+                        }
                     }
                     if (save && !newFolder) {
                         item { NameField(name, { name = it }, stringResource(R.string.documents_name), !busy) }
@@ -323,32 +358,40 @@ class DocumentsActivity : ComponentActivity() {
                         } }
                         item { FileButton(stringResource(R.string.documents_cancel), !busy) { newFolder = false } }
                     } else {
-                        if (!loading && (browse || save || tree)) {
-                            item { FileButton(stringResource(R.string.documents_new_folder), !busy && error.isEmpty()) { newFolder = true } }
-                        }
-                        if (!loading && visible.isEmpty() && error.isEmpty()) {
+                        if (!loading && folders.isEmpty() && files.isEmpty() && error.isEmpty()) {
                             item { Text(stringResource(R.string.documents_empty), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
-                        visible.forEach { file ->
-                            item(key = file.id) {
-                                val checked = file.id in selection
-                                TitleCard(onClick = {
+                        // Each section is already in name order. Only visible rows are composed.
+                        for (section in listOf(folders, files)) {
+                            items(section, key = { it.id }) { file ->
+                                val checked = file.id in selectedIds
+                                Card(onClick = {
                                     if (file.directory) folder = file.id
                                     else if (browse) focused = file
                                     else if (multiple) selection = if (checked) selection - file.id else selection + file.id
                                     else returnDocuments(listOf(file.id), file.mime, file.writable)
-                                }, enabled = !busy && !loading,
-                                    onLongClick = if (browse) ({ focused = file }) else null,
-                                    onLongClickLabel = if (browse) getString(R.string.documents_manage) else null,
-                                    title = {
-                                        FileRow(file, checked)
-                                    }, transformation = SurfaceTransformation(transform),
+                                }, enabled = !busy,
+                                    onLongClick = if (browse && !system) ({ focused = file }) else null,
+                                    onLongClickLabel = if (browse && !system) getString(R.string.documents_manage) else null,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    transformation = SurfaceTransformation(transform),
                                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transform)
-                                        .semantics { if (multiple && !file.directory) selected = checked })
+                                        .semantics { if (multiple && !file.directory) selected = checked }) {
+                                    FileRow(file, checked)
+                                }
                             }
                         }
-                        item { FileButton(stringResource(R.string.documents_refresh), !busy && !loading) { refresh++ } }
+                        if (loading && showSpinner) {
+                            item(key = "loading") {
+                                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        if (browse || save || tree) {
+                            item { FileButton(stringResource(R.string.documents_refresh), !busy && !loading) {
+                                operationError = ""; refresh++
+                            } }
+                        }
                     }
                     if (!browse) { item { FileButton(stringResource(R.string.documents_cancel), !busy) { finish() } } }
                 }
@@ -360,35 +403,105 @@ class DocumentsActivity : ComponentActivity() {
         }
     }
 
-    private fun matchesMime(mime: String): Boolean {
-        val types = intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.takeIf { it.isNotEmpty() }
-            ?: arrayOf(intent.type ?: "*/*")
+    private fun matchesMime(mime: String, types: Array<String>): Boolean {
         return types.any { it == "*/*" || it.equals(mime, true) ||
             (it.endsWith("/*") && mime.startsWith(it.substringBefore('/') + "/", true)) }
     }
 
     @Composable
     private fun FileRow(file: RootDocument, checked: Boolean) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            DocumentIcon(if (file.directory) R.drawable.ic_documents_folder else R.drawable.ic_documents_file)
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Text(when {
-                    checked -> getString(R.string.documents_selected)
-                    file.directory -> getString(R.string.documents_folder)
-                    else -> Formatter.formatShortFileSize(this@DocumentsActivity, file.size)
-                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            val icon = when {
+                checked -> R.drawable.ic_documents_check
+                file.directory -> R.drawable.ic_documents_folder
+                else -> R.drawable.ic_documents_file
+            }
+            DocumentIcon(icon)
+            Column(Modifier.weight(1f)) {
+                Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                if (!file.directory) {
+                    val size = remember(file.size) { Formatter.formatShortFileSize(this@DocumentsActivity, file.size) }
+                    Text(if (checked) stringResource(R.string.documents_selected) else size,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
 }
 
 @Composable
+private fun FolderHeading(id: String, browse: Boolean) {
+    val system = id.startsWith('/')
+    val path = if (system) id else GwhDocuments.relative(id)
+    val title = when (path) {
+        "" -> stringResource(R.string.documents_storage)
+        "/" -> stringResource(R.string.documents_root)
+        else -> path.substringAfterLast('/')
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (browse) {
+            ListHeader {
+                Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+                textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        }
+        val subtitle = when {
+            system -> "$path · ${stringResource(R.string.documents_read_only)}"
+            '/' in path -> path
+            else -> null
+        }
+        if (subtitle != null) {
+            Text(subtitle, maxLines = 1, overflow = TextOverflow.StartEllipsis,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun FolderActions(
+    canGoUp: Boolean, system: Boolean, create: Boolean, busy: Boolean, canCreate: Boolean,
+    onUp: () -> Unit, onAction: () -> Unit,
+) {
+    val (icon, description) = when {
+        system -> R.drawable.ic_documents_home to R.string.documents_storage
+        create -> R.drawable.ic_documents_create_new_folder to R.string.documents_new_folder
+        else -> R.drawable.ic_documents_refresh to R.string.documents_refresh
+    }
+    val enabled = !busy && (system || !create || canCreate)
+    if (!canGoUp) {
+        FilledIconButton(onClick = onAction, enabled = enabled) {
+            Icon(painterResource(icon), stringResource(description))
+        }
+        return
+    }
+    val up = remember { MutableInteractionSource() }
+    val action = remember { MutableInteractionSource() }
+    ButtonGroup(Modifier.fillMaxWidth(0.78f), contentPadding = PaddingValues(0.dp)) {
+        FilledTonalIconButton(onClick = onUp, enabled = !busy, interactionSource = up,
+            modifier = Modifier.animateWidth(up)) {
+            Icon(painterResource(R.drawable.ic_documents_arrow_upward), stringResource(R.string.documents_up))
+        }
+        FilledIconButton(onClick = onAction, enabled = enabled, interactionSource = action,
+            modifier = Modifier.animateWidth(action)) {
+            Icon(painterResource(icon), stringResource(description))
+        }
+    }
+}
+
+@Composable
 private fun DocumentIcon(resource: Int) {
-    Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-        contentAlignment = Alignment.Center) {
-        Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+    val colors = MaterialTheme.colorScheme
+    val (background, tint) = when (resource) {
+        R.drawable.ic_documents_check -> colors.primary to colors.onPrimary
+        R.drawable.ic_documents_folder -> colors.primaryContainer to colors.onPrimaryContainer
+        else -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+    }
+    Box(Modifier.size(32.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size(19.dp), tint = tint)
     }
 }
 

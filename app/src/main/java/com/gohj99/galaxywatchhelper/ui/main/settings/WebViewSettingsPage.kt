@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -82,30 +84,43 @@ internal fun WebViewSettingsPage() {
             }
             if (manager.notice.isNotBlank()) item { Text(manager.notice, style = MaterialTheme.typography.bodySmall) }
             if (status.installed && status.protocolSupported) {
+                status.version?.let { version ->
+                    item { Text("WearOS-Webview v$version", style = MaterialTheme.typography.bodySmall) }
+                }
                 item {
                     SwitchButton(
-                        checked = status.requestedMode == "enhanced",
+                        checked = status.enhanced,
                         onCheckedChange = { enabled -> scope.launch { manager.setEnhanced(context, enabled) } },
-                        enabled = available,
+                        enabled = available && status.canEnable,
                         label = { Text(stringResource(R.string.webview_enhanced)) },
-                        secondaryLabel = { Text(stringResource(R.string.webview_enhanced_summary)) },
+                        secondaryLabel = {
+                            Text(stringResource(when {
+                                status.disabled -> R.string.webview_disabled
+                                !status.hasModuleApk -> R.string.webview_apk_missing
+                                status.enhanced -> R.string.webview_data_ready
+                                else -> R.string.webview_enhanced_summary
+                            }))
+                        },
                         transformation = SurfaceTransformation(transformation),
                         modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
                     )
                 }
-                if (status.pending || status.bootMode != status.requestedMode) {
-                    item { Text(stringResource(R.string.webview_reboot_pending), style = MaterialTheme.typography.bodySmall) }
-                }
-                if (!status.pending) {
+                if (!status.disabled && (status.legacyAutoInstall || status.requestedMode == "enhanced" && !status.enhanced)) {
                     item {
                         TitleCard(
-                            onClick = { scope.launch { manager.repairProvider(context) } }, enabled = available,
-                            title = { Text(stringResource(R.string.webview_repair_provider)) },
-                            subtitle = { Text(stringResource(if (status.dataProvider) R.string.webview_data_ready else R.string.webview_data_pending)) },
+                            onClick = { scope.launch { manager.setEnhanced(context, false) } }, enabled = available,
+                            title = { Text(stringResource(R.string.webview_stop_auto_install)) },
+                            subtitle = { Text(stringResource(if (status.legacyAutoInstall)
+                                R.string.webview_legacy_install else R.string.webview_data_pending)) },
                             transformation = SurfaceTransformation(transformation),
                             modifier = Modifier.fillMaxWidth().transformedHeight(this, transformation),
                         )
                     }
+                }
+                if (!status.disabled && (status.pending || status.bootMode != status.requestedMode)) {
+                    item { Text(stringResource(R.string.webview_reboot_pending), style = MaterialTheme.typography.bodySmall) }
+                }
+                if (!status.pending && !status.disabled) {
                     item {
                         TitleCard(
                             onClick = { scope.launch { manager.diagnostics(context) } }, enabled = available,
@@ -139,7 +154,8 @@ internal fun WebViewSettingsPage() {
                 Text(stringResource(when {
                     !status.installed -> R.string.webview_module_missing
                     status.disabled -> R.string.webview_disabled
-                    status.bootMode == "enhanced" && !status.pending -> R.string.webview_boot_enhanced
+                    status.pending || status.bootMode == "pending" -> R.string.webview_boot_pending
+                    status.bootMode == "enhanced" -> R.string.webview_boot_enhanced
                     else -> R.string.webview_boot_basic
                 }), style = MaterialTheme.typography.bodySmall)
             }
@@ -168,9 +184,17 @@ private fun WebViewInstallProgressContent(progress: WebViewInstallProgress, modi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+        Text(
+            progress.version?.let { "$label v$it" } ?: label,
+            style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center,
+        )
         if (progress.stage == WebViewInstallStage.DOWNLOADING && fraction != null) {
-            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            // Wear Material 3 collects the initial callback in snapshotFlow. Read state inside it.
+            val currentFraction = rememberUpdatedState(fraction)
+            LinearProgressIndicator(
+                progress = { currentFraction.value },
+                modifier = Modifier.fillMaxWidth().progressSemantics(fraction),
+            )
             // Download completion is separate from verification and installation.
             val percent = progress.totalBytes?.let {
                 (progress.downloadedBytes * 100 / it).coerceIn(0L, 100L).toInt()

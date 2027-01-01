@@ -10,7 +10,6 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import android.view.KeyEvent
 import de.robv.android.xposed.IXposedHookLoadPackage
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -30,15 +29,22 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Xposed entry point for the side-key/freezer hooks and Wear VPN safety gate. */
+/** Keep app UI overrides separate from the hooks running inside system_server. */
 class SystemServerHook : IXposedHookLoadPackage {
     override fun handleLoadPackage(load: XC_LoadPackage.LoadPackageParam) {
-        if (load.packageName == GWH_PACKAGE) {
-            HookRuntimeStatus.markSelfInjected()
-            Log.i(TAG, "Installed self hook in ${load.processName}")
+        if (load.packageName != ANDROID_PACKAGE) {
+            if (load.packageName == GWH_PACKAGE) {
+                HookRuntimeStatus.markSelfInjected()
+                Log.i(TAG, "Installed self hook in ${load.processName}")
+            }
+            if (load.isFirstApplication && load.processName != SYSTEM_SERVER_PROCESS &&
+                AppHookRule.supports(load.packageName)
+            ) {
+                AppUiHooks.install(load.packageName, load.classLoader)
+            }
             return
         }
-        if (Process.myUid() != 1000 || load.packageName != ANDROID_PACKAGE ||
+        if (Process.myUid() != 1000 ||
             (load.processName != ANDROID_PACKAGE && load.processName != SYSTEM_SERVER_PROCESS)
         ) {
             return
@@ -46,9 +52,9 @@ class SystemServerHook : IXposedHookLoadPackage {
 
         HookRuntimeStatus.markSystemInjected(load.classLoader)
         WearVpnRestore.onSystemServerEntry(load.classLoader)
-        WearVpnConfirmationRedirect.onSystemServerEntry(load.classLoader)
         WearWebViewHooks.onSystemServerEntry(load.classLoader)
         WearDocumentsHooks.onSystemServerEntry(load.classLoader)
+        AppEntryHooks.onSystemServerEntry(load.classLoader)
         installSideKeyHook(load)
         installFreecessHook(load)
     }
@@ -64,21 +70,18 @@ class SystemServerHook : IXposedHookLoadPackage {
                 Boolean::class.javaPrimitiveType,
             )
 
-            // ART can inline this final launch method into Samsung's long-press callback.
-            val longPress = rule.getDeclaredMethod(
-                "onLongPress",
-                Long::class.javaPrimitiveType,
-                KeyEvent::class.java,
-            )
+            // ART can inline the final launch method into the Samsung policy callback.
+            val callback = WalletKeyCallback.resolve(rule)
             XposedBridge::class.java
                 .getMethod("deoptimizeMethod", Member::class.java)
-                .invoke(null, longPress)
+                .invoke(null, callback)
             XposedBridge.hookMethod(launch, object : XC_MethodHook() {
                 override fun beforeHookedMethod(call: MethodHookParam) {
                     (contextField.get(call.thisObject) as? Context)?.let(HookRuntimeStatus::markSystemInjected)
                     val original = call.args[0] as? Intent
                     if (original == null || original.component != WALLET ||
-                        original.action != Intent.ACTION_MAIN || call.args[1] != true || !fromLongPress()
+                        original.action != Intent.ACTION_MAIN || call.args[1] != true ||
+                        !WalletKeyCallback.isCaller(callback, Thread.currentThread().stackTrace)
                     ) {
                         return
                     }
@@ -102,7 +105,7 @@ class SystemServerHook : IXposedHookLoadPackage {
                     }
                 }
             })
-            Log.i(TAG, "Installed side-key hook in ${load.processName}, pid=${Process.myPid()}")
+            Log.i(TAG, "Installed side-key hook in ${load.processName}, pid=${Process.myPid()}, callback=${callback.name}")
         } catch (error: ReflectiveOperationException) {
             Log.e(TAG, "Could not install side-key hook", error)
         } catch (error: RuntimeException) {
@@ -317,10 +320,6 @@ class SystemServerHook : IXposedHookLoadPackage {
             method.name == name && method.parameterTypes.size == 1 &&
                 Message::class.java.isAssignableFrom(method.parameterTypes[0])
         }
-
-    private fun fromLongPress(): Boolean = Thread.currentThread().stackTrace.any { frame ->
-        frame.className == BACK_KEY_RULE && frame.methodName == "onLongPress"
-    }
 
     private fun readTarget(context: Context?): ComponentName? {
         if (context == null || Settings.Global.getInt(context.contentResolver, ENABLED_SETTING, 1) == 0) {

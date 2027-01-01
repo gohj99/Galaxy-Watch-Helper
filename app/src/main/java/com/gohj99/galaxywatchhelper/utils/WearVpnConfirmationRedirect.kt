@@ -21,68 +21,20 @@ internal object WearVpnConfirmationRedirect {
     private const val ANDROID_PACKAGE = "android"
     private const val AMS_CLASS = "com.android.server.am.ActivityManagerService"
     private const val ATMS_CLASS = "com.android.server.wm.ActivityTaskManagerService"
-    private const val SYSTEM_SERVICE_MANAGER = "com.android.server.SystemServiceManager"
-    private const val VPN_BOOTSTRAP_SERVICE = "com.android.server.ConnectivityServiceInitializer"
     private const val CONFIG_CONFIRM_COMPONENT = "config_customVpnConfirmDialogComponent"
     private const val GWH_PACKAGE = "com.gohj99.galaxywatchhelper"
 
-    private val bootstrapInstalled = AtomicBoolean(false)
     private val installed = AtomicBoolean(false)
     private val hookedMethods = Collections.newSetFromMap(IdentityHashMap<Method, Boolean>())
     private val contextUnavailableLogged = AtomicBoolean(false)
     private val runtimeConfigFailureLogged = AtomicBoolean(false)
-    @Volatile private var bootstrapUnhook: XC_MethodHook.Unhook? = null
 
-    fun onSystemServerEntry(loader: ClassLoader) {
-        Log.i(TAG, "[WearVpnConsent] system_server entry reached")
-        if (!bootstrapInstalled.compareAndSet(false, true)) return
-
+    fun onVpnReady(context: Context, loader: ClassLoader) {
         try {
-            val manager = Class.forName(SYSTEM_SERVICE_MANAGER, false, loader)
-            val method = manager.getDeclaredMethod("startServiceFromJar", String::class.java, String::class.java)
-            bootstrapUnhook = XposedBridge.hookMethod(method, object : XC_MethodHook() {
-                override fun afterHookedMethod(call: MethodHookParam) {
-                    if (call.args.getOrNull(0) != VPN_BOOTSTRAP_SERVICE) return
-                    try {
-                        if (call.hasThrowable()) {
-                            Log.w(TAG, "[WearVpnConsent] connectivity initializer failed; redirect hook skipped")
-                            return
-                        }
-                        val context = findContext(call.thisObject)
-                        if (context == null) {
-                            Log.w(TAG, "[WearVpnConsent] boot configuration context unavailable; hook skipped")
-                            return
-                        }
-                        HookRuntimeStatus.markSystemInjected(context)
-                        val setting = try {
-                            Settings.Global.getString(
-                                context.contentResolver,
-                                WearVpnRestore.CONSENT_ENABLED_SETTING,
-                            )
-                        } catch (error: Throwable) {
-                            Log.w(TAG, "[WearVpnConsent] boot configuration unreadable; disabled", error)
-                            return
-                        }
-                        val promptEnabled = setting == null || setting == "1"
-                        if (!promptEnabled) {
-                            val state = if (setting == "0") "consent prompt disabled" else "invalid consent value; disabled"
-                            Log.i(TAG, "[WearVpnConsent] $state; Activity launch hooks were not installed")
-                            return
-                        }
-                        Log.i(TAG, "[WearVpnConsent] early boot configuration enabled; VPN provider remains the runtime master gate")
-                        installActivityLaunchHooks(loader)
-                    } catch (error: Throwable) {
-                        Log.e(TAG, "[WearVpnConsent] bootstrap failed; Activity launch hooks skipped", error)
-                    } finally {
-                        bootstrapUnhook?.unhook()
-                        bootstrapUnhook = null
-                    }
-                }
-            })
-            Log.i(TAG, "[WearVpnConsent] waiting for early global configuration at $VPN_BOOTSTRAP_SERVICE")
+            val setting = Settings.Global.getString(context.contentResolver, WearVpnRestore.CONSENT_ENABLED_SETTING)
+            if (setting == null || setting == "1") installActivityLaunchHooks(loader)
         } catch (error: Throwable) {
-            bootstrapInstalled.set(false)
-            Log.e(TAG, "[WearVpnConsent] boot callback installation failed; redirect skipped", error)
+            Log.w(TAG, "[WearVpnConsent] consent hook unavailable", error)
         }
     }
 

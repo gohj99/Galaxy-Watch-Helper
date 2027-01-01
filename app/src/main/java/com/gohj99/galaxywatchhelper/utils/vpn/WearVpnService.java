@@ -32,11 +32,7 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
 
-import de.robv.android.xposed.XC_MethodHook;
-import de.robv.android.xposed.XposedBridge;
-
 import java.io.IOException;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -59,19 +55,18 @@ public final class WearVpnService {
     private final java.util.Set<Integer> pendingProtectDenials = new java.util.HashSet<>();
     private boolean ready, closed, receiverRegistered, appOpsWatching, monitorScheduled;
     private Object provider;
-    private XC_MethodHook.Unhook agentHook;
     private final WearVpnBinder binder;
 
-    public WearVpnService(Context context, ClassLoader loader) throws ReflectiveOperationException {
+    public WearVpnService(Context context, ClassLoader loader, ClassLoader connectivity)
+            throws ReflectiveOperationException {
         this.context = context;
-        platform = new VpnPlatform(loader);
+        platform = new VpnPlatform(loader, connectivity);
         appOps = context.getSystemService(AppOpsManager.class);
         binder = new WearVpnBinder(this); // validates the complete platform transaction table before publication
         thread = new HandlerThread("GWWearVpn");
         thread.start();
         handler = new Handler(thread.getLooper());
         try {
-            installAgentCallback(loader);
             IntentFilter filter = new IntentFilter();
             for (String action : new String[] {"android.intent.action.USER_STOPPED", "android.intent.action.USER_REMOVED",
                     "android.intent.action.USER_ADDED", "android.intent.action.USER_STARTED", "android.intent.action.USER_UNLOCKED"}) {
@@ -87,7 +82,7 @@ public final class WearVpnService {
             receiverRegistered = true;
             appOps.startWatchingMode(ACTIVATE, null, authorizationListener);
             appOpsWatching = true;
-            Log.i(TAG, "[WearVpn] native loopback check passed; platform ABI validated (TUN creation not yet tested)");
+            Log.i(TAG, "[WearVpn] platform checks passed, TUN backend=" + platform.tun.getClass().getSimpleName());
         } catch (Throwable error) {
             shutdown();
             throw error;
@@ -108,30 +103,6 @@ public final class WearVpnService {
                 UserHandle.class, IntentFilter.class, String.class, Handler.class, int.class), context,
                 receiver, platform.userHandle(-1), filter, null, handler, Context.RECEIVER_EXPORTED);
         receiverRegistered = true;
-    }
-
-    // This audited field is accessed only inside API36 system_server, never from the UI process.
-    @android.annotation.SuppressLint("BlockedPrivateApi")
-    private void installAgentCallback(ClassLoader loader) throws ReflectiveOperationException {
-        Class<?> type = Class.forName("android.net.NetworkAgent$NetworkAgentHandler", false, loader);
-        Field owner = type.getDeclaredField("this$0");
-        owner.setAccessible(true);
-        agentHook = XposedBridge.hookMethod(type.getDeclaredMethod("handleMessage", android.os.Message.class),
-                new XC_MethodHook() {
-                    @Override protected void afterHookedMethod(MethodHookParam call) {
-                        if (call.hasThrowable() || ((android.os.Message) call.args[0]).what != 219) return;
-                        try {
-                            Object agent = owner.get(call.thisObject);
-                            synchronized (WearVpnService.this) {
-                                for (Session session : sessions.values()) if (session.agent == agent) {
-                                    session.disconnect(true);
-                                    Log.i(TAG, "[WearVpn] own network agent disconnected");
-                                    break;
-                                }
-                            }
-                        } catch (Throwable error) { Log.e(TAG, "[WearVpn] own agent cleanup failed", error); }
-                    }
-                });
     }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -182,7 +153,7 @@ public final class WearVpnService {
                             session.revoke();
                             continue;
                         }
-                        if (session.iface != null && (platform.nativeVpn.check(session.iface) & 1) == 0) {
+                        if (session.iface != null && !platform.tun.isUp(session.iface)) {
                             session.disconnect(false);
                             Log.i(TAG, "[WearVpn] app closed TUN; network cleaned up");
                         }
@@ -216,7 +187,6 @@ public final class WearVpnService {
         if (provider != null) {
             try { platform.removeProvider(context, provider); } catch (Throwable e) { Log.e(TAG, "[WearVpn] provider cleanup", e); }
         }
-        if (agentHook != null) agentHook.unhook();
         handler.removeCallbacksAndMessages(null);
         thread.quitSafely();
     }
@@ -318,7 +288,7 @@ public final class WearVpnService {
         if (link.getAddress().isAnyLocalAddress() || link.getAddress().isLoopbackAddress()) throw new IllegalArgumentException("Invalid VPN address");
         long token = Binder.clearCallingIdentity();
         try {
-            if (!platform.nativeVpn.address(add, session.iface, address, prefix)) return false;
+            if (!platform.tun.address(add, session.iface, address, prefix)) return false;
             @SuppressWarnings("unchecked") List<LinkAddress> addresses = (List<LinkAddress>) VpnPlatform.field(session.config, "addresses");
             if (add && !addresses.contains(link)) addresses.add(link);
             if (!add) addresses.remove(link);
@@ -406,29 +376,27 @@ public final class WearVpnService {
                 throw new IllegalArgumentException("Invalid VPN address");
             }
             platform.ranges(context, user, config); // validate policy before creating a TUN
-            ParcelFileDescriptor tun = ParcelFileDescriptor.adoptFd(platform.nativeVpn.create((Integer) VpnPlatform.field(config, "mtu")));
-            String newIface = null;
+            VpnTun.Opened opened = platform.tun.open((Integer) VpnPlatform.field(config, "mtu"));
+            ParcelFileDescriptor tun = opened.fd;
+            String newIface = opened.name;
             Object newAgent = null;
             Connection newConnection = new Connection(this);
             boolean bound = false, started = false;
             try {
-                newIface = platform.nativeVpn.getName(tun.getFd());
                 // The kernel can reuse a closed TUN name before our monitor runs.
                 // Retire every stale agent for that name, including other users,
                 // before assigning any addresses or routing to the new interface.
                 for (Session previous : sessions.values()) {
                     if (newIface.equals(previous.iface)) previous.disconnect(previous != this, newIface);
                 }
-                StringBuilder addressText = new StringBuilder();
-                for (LinkAddress address : addresses) addressText.append(' ').append(address);
-                if (platform.nativeVpn.setAddresses(newIface, addressText.toString()) < 1) throw new IllegalArgumentException("VPN address setup failed");
+                platform.tun.configure(newIface, addresses);
                 bound = platform.bind(context, intent, newConnection, user);
                 if (!bound) throw new IllegalStateException("Could not bind protected VPN service");
                 VpnPlatform.field(config, "user", pkg);
                 VpnPlatform.field(config, "interfaze", newIface);
                 VpnPlatform.field(config, "startTime", SystemClock.elapsedRealtime());
                 NetworkCapabilities caps = platform.capabilities(context, user, uid, config);
-                newAgent = platform.newAgent(context, thread.getLooper(), config, caps, provider);
+                newAgent = platform.newAgent(context, thread.getLooper(), config, caps, provider, this::networkUnwanted);
                 VpnPlatform.call(newAgent, "register");
                 int flags = Os.fcntlInt(tun.getFileDescriptor(), OsConstants.F_GETFL, 0);
                 Os.fcntlInt(tun.getFileDescriptor(), OsConstants.F_SETFL,
@@ -451,7 +419,7 @@ public final class WearVpnService {
                 if (started) try { appOps.finishOp(ESTABLISH, uid, pkg); } catch (Throwable cleanup) { error.addSuppressed(cleanup); }
                 if (newAgent != null) try { VpnPlatform.call(newAgent, "unregister"); } catch (Throwable cleanup) { error.addSuppressed(cleanup); }
                 if (bound) try { context.unbindService(newConnection); } catch (Throwable cleanup) { error.addSuppressed(cleanup); }
-                if (newIface != null) try { platform.nativeVpn.reset(newIface); } catch (Throwable cleanup) { error.addSuppressed(cleanup); }
+                if (newIface != null) try { platform.tun.reset(newIface); } catch (Throwable cleanup) { error.addSuppressed(cleanup); }
                 try { tun.close(); } catch (IOException cleanup) { error.addSuppressed(cleanup); }
                 if (error instanceof RuntimeException) throw (RuntimeException) error;
                 if (error instanceof Error) throw (Error) error;
@@ -462,6 +430,16 @@ public final class WearVpnService {
         void refreshCapabilities() {
             if (agent != null && config != null) VpnPlatform.invoke(VpnPlatform.method(platform.agentType,
                     "sendNetworkCapabilities", NetworkCapabilities.class), agent, platform.capabilities(context, user, uid, config));
+        }
+
+        private void networkUnwanted(Object source) {
+            // Let NetworkAgent finish its channel teardown before unregistering. A replaced
+            // agent's delayed callback must never revoke the new tunnel.
+            handler.post(() -> {
+                synchronized (WearVpnService.this) {
+                    if (agent == source) cleanup("network unwanted", () -> disconnect(true));
+                }
+            });
         }
 
         void disconnect(boolean notify) { disconnect(notify, null); }
@@ -482,7 +460,7 @@ public final class WearVpnService {
                 });
                 cleanup("service binding", () -> context.unbindService(oldConnection));
             }
-            if (oldIface != null && !oldIface.equals(replacementIface)) cleanup("TUN reset", () -> platform.nativeVpn.reset(oldIface));
+            if (oldIface != null && !oldIface.equals(replacementIface)) cleanup("TUN reset", () -> platform.tun.reset(oldIface));
             if (finishOp) cleanup("establish app-op", () -> appOps.finishOp(ESTABLISH, uid, pkg));
         }
 

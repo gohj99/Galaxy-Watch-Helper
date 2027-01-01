@@ -1,6 +1,22 @@
 # Wear OS VPN 实验性恢复（当前实现）
 
-更新：2026-11-27，SM-L315F / fresh7ul，Android 16 / SDK 36，增量 L315FXXS3BZF4。
+## Android 17 适配进展
+
+在 SM-L315F 的 L315FXXU3CZK2（SDK 37）上，原版开关已经为 `1`，但 `service check vpn_management` 返回 `not found`。
+Clash 的崩溃日志显示 `VpnService.prepare()` 在空的 `IVpnManager` 上调用 `prepareVpn()`。此时尚未进入应用授权或创建隧道的流程。
+
+手表的 `services.jar`、`libandroid_servers.so` 和 Connectivity APEX 的五个 JAR 与本地 CZK2 固件的 SHA-256 一致。
+对比 BZF4 和 CZK2 的 DEX 可以看到两处不兼容。
+
+- `SystemServer` 的启动回调从 `$r8$lambda$_Ik9fEJxxT_3L9POeIJQOWRQjbw` 变成 `$r8$lambda$tzFF_TagKSRqSQK71ru_nTOd1oY`。原代码按旧名字查找，找不到就退出。
+- CZK2 的 `services.jar` 没有原来的 `com.android.server.connectivity.Vpn` 类。即使底层仍导出 JNI 注册函数，原 Java 桥也无法使用。该导出的 REA 静态记录为 `ev_d692edcd3fe25a3b5a64b5dfd18c921fdd0245d67945c961411c563ac1b331db`。
+
+本次已核对 CZK2 的 52 项方法签名和 29 个 Binder 事务编号。本地 `:app:testDebugUnitTest` 通过。
+**新代码尚未在手表上运行。服务注册、授权页、TUN 和实际联网仍待验证。**
+
+## Android 16 历史记录
+
+2026-11-27，SM-L315F / fresh7ul，Android 16 / SDK 36，增量 L315FXXS3BZF4。
 **代码已集成进原 GWH。普通 VpnService 的服务端路径已实现；这版恢复代码尚未在手表上运行，不能称修复成功。**
 
 2026-11-28：用户已尝试上一版，报告创建NetworkAgent失败。已修复直接实例化抽象类的错误，
@@ -16,7 +32,7 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 恢复后端和确认页是两个独立开关；应用授权、平台接口和启动状态检查保留。
 此次仅修改源码，未编译、未运行测试。
 
-## 已在手表上确认的事实
+## Android 16 实机记录
 
 在用户连接的手表上执行了只读 Root 查询，并把文件拉到
 `F:/gw7/root/vpn/live-20261127/`；之后按用户要求停止访问手表，可以断开 ADB。
@@ -58,24 +74,14 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 1. `SystemServerHook` 的原 android/system_server 入口调用 `WearVpnRestore`。
    不检查型号、设备代号、Build.ID、固件增量版本或 Android API 版本。
    若 activity Binder 已存在，按晚注入跳过，不在已运行系统里补注册。
-2. Hook实际的 `SystemServiceManager.startServiceFromJar(String,String)`，
-   仅匹配 `ConnectivityServiceInitializer` 和对应 APEX JAR，且原方法没有异常、当前phase200。
-   此处 SettingsProvider 已安装，connectivity/ipsec 已同步发布，且在原来被删除的 VPN 位置之前。
-3. 通过此时的系统 Context 读取 Settings.Global：`gw_wear_vpn_restore_enabled`。
-   缺失、非1或读取失败均关闭。配置不依赖用户解锁、应用私有目录或UI预先启动。
-   为读取该配置存在一个临时启动回调；关闭时不会创建恢复后端、JNI桥接或NetworkAgent回调。
-4. 先检查已有 vpn_management，存在则跳过。验证平台 API、全部29个 Binder transaction、
-   原7个 native签名，然后只读检查loopback JNI。准备自身线程和生命周期处理后才发布自有Binder。
-5. `startBootPhase(TimingsTraceAndSlog,int)` 的phase600 before、前phase550执行自身systemReady。
-   此时 ConnectivityManager.systemReady 已完成，且 SystemUI/第三方应用尚未启动。
-   写入调用在ready前拒绝；必要的只读空状态查询可安全返回。
-6. 两个精确去优化目标为 `SystemServer.startOtherServices(TimingsTraceAndSlog)` 和固件里
-   已确认的16参数合成ready调用者 `$r8$lambda$_Ik9fEJxxT_3L9POeIJQOWRQjbw`。
-   没有遍历去优化SystemServer。Vector包装返回void，日志只称调用完成，不声称获得ART成功返回。
-
-安装、读取、反射、去优化失败只记录本功能错误，不替换平台原方法result/throwable。
-注册后ready失败会关闭自有后端；此时Binder名字可能仍存在但不可建立隧道，必须查看ready日志，
-不能只用found判断成功。Android没有供该模块可靠撤回已发布服务的公开API。
+2. `startServiceFromJar` 命中 `ConnectivityServiceInitializer` 时记录系统服务管理器。阶段 550 也能取得管理器。
+   按参数类型识别 `SystemServer` 的启动调用者并尝试去优化。即使找不到该方法，已经安装的回调仍然保留。
+3. 在 `startBootPhase` 进入阶段 600 前尝试恢复。如果阶段回调没有命中或初始化失败，在按参数特征唯一匹配的 `SystemServer` 启动回调正常返回后再尝试一次。
+   两条路径都无需反射访问 Android 17 限制的 `ConnectivityManager.systemReady()`。
+   使用系统 Context 读取 `gw_wear_vpn_restore_enabled`，只有值为 `1` 且系统尚未注册 `vpn_management` 才继续。
+4. 验证平台接口、29 个 Binder 事务编号和可用的 TUN 实现。先初始化网络提供者，再发布 Binder 并读回确认身份。
+   成功后移除临时回调，按设置安装授权页 Hook。任一入口已完成注册，其他入口都不会重复注册。
+5. 初始化失败时清理 GWH 创建的资源，保留原始系统调用结果。可通过 `GWSystemServerHook` 日志区分接口检查、服务注册和隧道建立。
 
 ## 系统 VPN 确认页
 
@@ -83,7 +89,7 @@ ACTIVATE_VPN。本实现据此新增自身 Binder 后端，不再尝试拦截一
 和 `ActivityTaskManagerService.startActivityAsUser` 中按实际参数类型定位 Intent、调用包、result Binder
 和 requestCode。它只处理同时满足以下条件的启动：
 
-- `Settings.Global` 中 `gw_wear_vpn_consent_enabled` 为 `1`；缺失或读取失败按关闭处理。
+- VPN 提供服务已启用，且 `gw_wear_vpn_consent_enabled` 为 `1` 或未设置。读取失败时保留系统行为。
 - 调用包声明了受 `BIND_VPN_SERVICE` 保护的 `VpnService`。
 - Intent 组件等于运行时资源 `android:string/config_customVpnConfirmDialogComponent` 的当前值。
 - 启动有有效 result Binder 和非负 requestCode。
@@ -108,20 +114,21 @@ Activity 再次校验调用包、VPN 服务和开关；“允许”按钮执行 
   未允许的地址族添加unreachable默认路由，避免地址族意外绕过。
 - 支持动态add/removeAddress、setUnderlyingNetworks、getVpnConfig和基本状态查询。
 - 应用关闭TUN、服务断开、授权撤销、包卸载/重装、用户停止/移除会清理自身会话。
-  接口关闭通过只读JNI监测，最长约3秒；NetworkAgent断开回调按自有实例过滤。
+  每约 3 秒检查接口状态。GWH 的 NetworkAgent 子类直接接收 `onNetworkUnwanted()` 回调，忽略已被替换的实例。
   netd保护许可撤销失败保留待重试UID，阻止在未处理旧授权时准备新owner。
 - **不支持平台内置IKEv2/旧式profile、profile存储、always-on/lockdown。**
   查询返回相应空状态；请求启用这些功能明确抛不支持，绝不返回虚假成功。
   软件名称里的WireGuard/OpenVPN等不影响判断，关键是它使用应用VpnService处理自身协议。
 
-JNI桥接仅Unsafe.allocateInstance原Vpn作receiver，不执行原构造器或原Java业务方法。
-实际ARM代码确认7个native不依赖该receiver字段。它复用system_server已经加载的native绑定，
-不再次System.loadLibrary或重复注册。
-JNI预检只能证明check已绑定且loopback查询有效；创建TUN以及其余JNI功能要由实际establish验证。
+### TUN 实现选择
+
+- 若系统保留 `Vpn` 和七个匹配的 JNI 方法，使用 `NativeVpnBridge`。它通过 `Unsafe.allocateInstance` 获取接收对象，先对回环接口做只读检查。
+- 若该接口不可用，`ConnectivityVpnBridge` 通过已启动的 Connectivity APEX 类加载器查找 `ServiceConnectivityJni.createTunTap` 和 `bringUpInterface`。用 netd 配置 MTU、增删地址和停用接口。仍由 VPN 自己的 NetworkAgent 处理路由和 UID 范围。
+- 仅在获授权的应用调用 `establish` 时创建 TUN。开机检查不会创建测试网络。
 
 ## GWH 内的应用授权
 
-设置 → 恢复 Wear OS VPN 管理服务：后端和“启用 VPN 授权页”均默认关闭，提示实验性且需要重启。
+设置 → VPN 管理器补全。提供服务默认关闭，授权提示默认开启，提供服务生效后才会显示提示。修改启动设置后需重启。
 “选择VPN应用”复用既有软件列表，仅列出声明受BIND_VPN_SERVICE保护的VpnService的应用。
 选中记录仅用于UI，不参与开机早期配置读取。
 
@@ -143,7 +150,7 @@ su -c "cmd appops set --user 0 <同一包名> ACTIVATE_VPN ignore"
 | 文件 | 用途 |
 | --- | --- |
 | utils/WearVpnRestore.kt、SystemServerHook.kt | 原模块启动集成、启动阶段保护、精确去优化、早期配置、注册/ready日志 |
-| utils/vpn/NativeVpnBridge.java | 严格封装原7个已审计JNI方法 |
+| utils/vpn/VpnTun.java、NativeVpnBridge.java、ConnectivityVpnBridge.java | 按接口能力选择 TUN 实现 |
 | utils/vpn/VpnPlatform.java | 精确平台反射、LinkProperties/NetworkCapabilities/NetworkAgent/用户范围 |
 | utils/vpn/WearVpnService.java | 自有会话、权限、AppOps、TUN、生命周期和资源清理 |
 | utils/vpn/WearVpnBinder.java | 实际IVpnManager协议及明确的不支持路径 |
@@ -159,7 +166,7 @@ su -c "cmd appops set --user 0 <同一包名> ACTIVATE_VPN ignore"
 
 ## 验收与后续上表验证
 
-本地实际命令：
+Android 16 历史构建命令如下。
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease --console=plain
@@ -175,8 +182,8 @@ APK哈希、签名、准确命令和日志位置见 [本轮构建记录](wear-vp
 手表上建议按以下顺序验收，均保留完整输出，未执行的不能算已通过：
 
 1. 用户安装与现有签名相容的GWH APK，在Vector为原GWH模块选Android系统作用域。
-2. 在GWH按需打开后端开关和/或“启用 VPN 授权页”，手动完整重启。
-3. 检查入口、配置、精确Hook命中、JNI预检、注册和ready日志。
+2. 打开“启用 VPN 提供服务”，按需打开授权提示，然后完整重启手表。
+3. 确认日志出现 `TUN backend=ConnectivityVpnBridge`（CZK2）或 `TUN backend=NativeVpnBridge`（BZF4），随后应出现 `vpn_management ready via`。
 4. 触发 VPN 应用的 `VpnService.prepare()`，确认系统启动被重定向到 GWH 授权页；允许后确认 AppOps
    读回 `allow`，再由该应用正常发起 VPN 连接。也可继续使用 GWH 列表中的主动授权入口。
 5. 检查establish日志、实际隧道及真实网络访问；测试断开、重连、关闭TUN及撤销授权后的清理。
@@ -201,6 +208,4 @@ su -c "/data/adb/modules/zygisk_vector/cli modules disable com.gohj99.galaxywatc
 之后完整重启。此命令需要可用Root shell与Vector daemon；无法开机时不保证可运行。
 若能进入KSU管理器可禁用实际Vector模块；没有设备已验证的按键安全模式，不编造恢复步骤。
 
-截至当前：APK构建及本地测试结果见最终构建记录；本轮确认页的 system_server 命中、Activity 实际显示、
-Root 授权按钮及不同 Android 版本上的行为均**未在手表上实测**。后端的 JNI、Binder 返回 PFD、实际 VPN
-联网也不因本地构建通过而视为已验证。未自行安装、改设备设置或重启。
+新版本的真机验证状态见文首。

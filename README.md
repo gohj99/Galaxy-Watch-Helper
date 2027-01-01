@@ -1,5 +1,24 @@
 # Galaxy Watch Helper
 
+**Settings → App hooks** lists installed apps, including system apps. It requires
+root and GWH enabled in Vector. Include Android System in the scope and reboot
+the watch after installing or updating GWH.
+
+- **Block launches** rejects activity launches and opening the app from Recents.
+- **Block services** rejects new service starts, bindings and automatic restarts.
+- Selecting both also blocks background starts, including broadcasts and content
+  provider requests. Android System observes saved changes for subsequent requests.
+  Existing processes and connections can continue. GWH leaves package state and
+  data intact. The current launcher, GWH, System UI, settings storage and the
+  Android framework are protected so users can recover.
+- **Block swipe to go back** keeps the Back key working. Custom or obfuscated
+  gesture handlers may still handle swipes.
+- **Custom DPI** accepts 72–1000. Leave it blank to follow the system.
+
+Only swipe and DPI overrides add the selected package to the Vector scope for
+the current user. They take effect when that app process restarts. Restoring
+defaults clears all four settings and removes only a scope added by this feature.
+
 **Settings → File management provider** enables GWH's root-backed storage provider
 and Xposed routing for opening files, saving documents and selecting folders.
 The page includes **Open file manager**, which opens a separate Wear Material 3
@@ -80,7 +99,7 @@ through root, displays the scope readback, then asks the user to reboot:
 
 ```sh
 /data/adb/modules/zygisk_vector/cli modules enable com.gohj99.galaxywatchhelper
-/data/adb/modules/zygisk_vector/cli scope set com.gohj99.galaxywatchhelper system/0 com.gohj99.galaxywatchhelper/0
+/data/adb/modules/zygisk_vector/cli scope add com.gohj99.galaxywatchhelper system/0 com.gohj99.galaxywatchhelper/0
 /data/adb/modules/zygisk_vector/cli scope ls com.gohj99.galaxywatchhelper
 ```
 

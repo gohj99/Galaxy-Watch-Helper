@@ -41,11 +41,13 @@ internal fun SettingsPage() {
     SettingsMenuPage(
         state = state,
         onFrameworks = { navController?.navigate(Destinations.FRAMEWORK_INSTALLER) },
+        onAppHooks = { navController?.navigate(Destinations.APP_HOOKS) },
         onSideKey = { navController?.navigate(Destinations.WALLET_REDIRECTION) },
         onFreecess = { navController?.navigate(Destinations.FREECESS_SETTINGS) },
         onWearVpn = { navController?.navigate(Destinations.WEAR_VPN_SETTINGS) },
         onNfcTools = { navController?.navigate(Destinations.NFC_TOOLS) },
         onWebView = { navController?.navigate(Destinations.WEBVIEW_SETTINGS) },
+        onDirtyFrag = { navController?.navigate(Destinations.DIRTYFRAG_SETTINGS) },
         onDocuments = { navController?.navigate(Destinations.DOCUMENTS_SETTINGS) },
         onUpdate = {
             UpdateManager.checkForUpdates(context)
@@ -98,11 +100,13 @@ internal fun FreecessLogDetailRoute(fileName: String) {
 private fun SettingsMenuPage(
     state: com.gohj99.galaxywatchhelper.utils.ModuleManager,
     onFrameworks: () -> Unit,
+    onAppHooks: () -> Unit,
     onSideKey: () -> Unit,
     onFreecess: () -> Unit,
     onWearVpn: () -> Unit,
     onNfcTools: () -> Unit,
     onWebView: () -> Unit,
+    onDirtyFrag: () -> Unit,
     onDocuments: () -> Unit,
     onUpdate: () -> Unit,
     onAbout: () -> Unit,
@@ -136,6 +140,16 @@ private fun SettingsMenuPage(
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 ) { Text(stringResource(R.string.installer_title)) }
+            }
+            item {
+                TitleCard(
+                    onClick = onAppHooks,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.app_hooks_title)) },
+                    subtitle = { Text(stringResource(R.string.app_hooks_summary)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
             }
             item {
                 TitleCard(
@@ -186,6 +200,16 @@ private fun SettingsMenuPage(
                     onClick = onWebView,
                     enabled = !state.busy,
                     title = { Text(stringResource(R.string.webview_title)) },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                )
+            }
+            item {
+                TitleCard(
+                    onClick = onDirtyFrag,
+                    enabled = !state.busy,
+                    title = { Text(stringResource(R.string.dirtyfrag_title)) },
+                    subtitle = { Text(stringResource(R.string.dirtyfrag_menu_summary)) },
                     transformation = SurfaceTransformation(transformationSpec),
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                 )

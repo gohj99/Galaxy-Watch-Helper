@@ -1,10 +1,14 @@
 package com.gohj99.galaxywatchhelper.utils.vpn;
 
+import android.net.LinkAddress;
+import android.os.ParcelFileDescriptor;
+
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.List;
 
 /** Reuses only the seven audited Samsung JNI functions, never the stripped Java implementation. */
-final class NativeVpnBridge {
+final class NativeVpnBridge extends VpnTun {
     private final Object receiver;
     private final Method create, getName, setAddresses, reset, check, addAddress, delAddress;
 
@@ -21,7 +25,7 @@ final class NativeVpnBridge {
         var singleton = unsafe.getDeclaredField("theUnsafe");
         singleton.setAccessible(true);
         receiver = unsafe.getMethod("allocateInstance", Class.class).invoke(singleton.get(null), vpn);
-        if ((check("lo") & 1) == 0) throw new IllegalStateException("VPN JNI loopback preflight failed");
+        if (!isUp("lo")) throw new IllegalStateException("VPN JNI loopback preflight failed");
     }
 
     private static Method nativeMethod(Class<?> owner, String name, Class<?> result, Class<?>... params)
@@ -33,14 +37,31 @@ final class NativeVpnBridge {
         return method;
     }
 
-    synchronized int create(int mtu) { return (Integer) VpnPlatform.invoke(create, receiver, mtu); }
-    synchronized String getName(int fd) { return (String) VpnPlatform.invoke(getName, receiver, fd); }
-    synchronized int setAddresses(String iface, String addresses) {
-        return (Integer) VpnPlatform.invoke(setAddresses, receiver, iface, addresses);
+    @Override synchronized Opened open(int mtu) {
+        int raw = (Integer) VpnPlatform.invoke(create, receiver, mtu);
+        if (raw < 0) throw new IllegalStateException("VPN JNI returned an invalid descriptor");
+        ParcelFileDescriptor fd = ParcelFileDescriptor.adoptFd(raw);
+        try {
+            return new Opened(fd, (String) VpnPlatform.invoke(getName, receiver, raw));
+        } catch (RuntimeException | Error failure) {
+            closeFailedOpen(fd, failure);
+            throw failure;
+        }
     }
-    synchronized void reset(String iface) { VpnPlatform.invoke(reset, receiver, iface); }
-    synchronized int check(String iface) { return (Integer) VpnPlatform.invoke(check, receiver, iface); }
-    synchronized boolean address(boolean add, String iface, String address, int prefix) {
+
+    @Override synchronized void configure(String iface, List<LinkAddress> addresses) {
+        StringBuilder text = new StringBuilder();
+        for (LinkAddress address : addresses) text.append(' ').append(address);
+        if ((Integer) VpnPlatform.invoke(setAddresses, receiver, iface, text.toString()) < 1) {
+            throw new IllegalArgumentException("VPN address setup failed");
+        }
+    }
+
+    @Override synchronized void reset(String iface) { VpnPlatform.invoke(reset, receiver, iface); }
+    @Override synchronized boolean isUp(String iface) {
+        return ((Integer) VpnPlatform.invoke(check, receiver, iface) & 1) != 0;
+    }
+    @Override synchronized boolean address(boolean add, String iface, String address, int prefix) {
         return (Boolean) VpnPlatform.invoke(add ? addAddress : delAddress, receiver, iface, address, prefix);
     }
 }

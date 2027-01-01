@@ -16,6 +16,8 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavHostState
 import com.gohj99.galaxywatchhelper.ui.main.MainScreen
+import com.gohj99.galaxywatchhelper.ui.main.settings.AppHookListPage
+import com.gohj99.galaxywatchhelper.ui.main.settings.AppHookSettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.FrameworkInstallerRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessLogsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.FreecessLogDetailRoute
@@ -24,6 +26,7 @@ import com.gohj99.galaxywatchhelper.ui.main.settings.WearVpnSettingsRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.NfcToolsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.WebViewSettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.DocumentsProviderSettingsPage
+import com.gohj99.galaxywatchhelper.ui.main.settings.DirtyFragSettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.SettingsPage
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletActivitySelectionRoute
 import com.gohj99.galaxywatchhelper.ui.main.settings.WalletAppSelectionRoute
@@ -88,6 +91,12 @@ class MainActivity : ComponentActivity() {
                             composable(Destinations.SETTINGS) {
                                 SettingsPage()
                             }
+                            composable(Destinations.APP_HOOKS) {
+                                AppHookListPage()
+                            }
+                            composable(Destinations.APP_HOOK_DETAIL) { entry ->
+                                AppHookSettingsPage(entry.arguments?.getString("packageName").orEmpty())
+                            }
                             composable(Destinations.FRAMEWORK_INSTALLER) {
                                 FrameworkInstallerRoute()
                             }
@@ -105,6 +114,9 @@ class MainActivity : ComponentActivity() {
                             }
                             composable(Destinations.WEBVIEW_SETTINGS) {
                                 WebViewSettingsPage()
+                            }
+                            composable(Destinations.DIRTYFRAG_SETTINGS) {
+                                DirtyFragSettingsPage()
                             }
                             composable(Destinations.DOCUMENTS_SETTINGS) {
                                 DocumentsProviderSettingsPage()

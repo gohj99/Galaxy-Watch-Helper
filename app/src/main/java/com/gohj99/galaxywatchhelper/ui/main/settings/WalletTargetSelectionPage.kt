@@ -91,13 +91,14 @@ internal fun InstalledAppSelectionPage(
     allowedPackages: Set<String>? = null,
     loadingCandidates: Boolean = false,
     statusMessage: String? = null,
+    includeAllApps: Boolean = false,
 ) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<InstalledApp>?>(null) }
     var appQuery by rememberSaveable { mutableStateOf("") }
-    var showSystemApps by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) { loadInstalledApps(context) }
+    var showSystemApps by rememberSaveable { mutableStateOf(includeAllApps) }
+    LaunchedEffect(includeAllApps) {
+        apps = withContext(Dispatchers.IO) { loadInstalledApps(context, includeAllApps) }
     }
     val query = appQuery.trim()
     val visibleApps = apps
@@ -111,30 +112,11 @@ internal fun InstalledAppSelectionPage(
         title = title ?: stringResource(R.string.wallet_apps_title),
     ) { transformationSpec ->
         item {
-            BasicTextField(
+            SelectionTextField(
                 value = appQuery,
                 onValueChange = { appQuery = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                placeholder = stringResource(R.string.wallet_app_search_placeholder),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
-                decorationBox = { inner ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        if (appQuery.isEmpty()) {
-                            Text(
-                                stringResource(R.string.wallet_app_search_placeholder),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        inner()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             )
         }
         item {
@@ -218,7 +200,7 @@ private fun WalletActivitySelectionPage(
 }
 
 @Composable
-private fun SelectionPageScaffold(
+internal fun SelectionPageScaffold(
     title: String,
     content: TransformingLazyColumnScope.(androidx.wear.compose.material3.lazy.TransformationSpec) -> Unit,
 ) {
@@ -251,7 +233,38 @@ private fun SelectionPageScaffold(
 }
 
 @Composable
-private fun SelectionMessage(message: String) {
+internal fun SelectionTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardOptions: KeyboardOptions,
+    enabled: Boolean = true,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = keyboardOptions,
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                inner()
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    )
+}
+
+@Composable
+internal fun SelectionMessage(message: String) {
     Text(
         text = message,
         style = MaterialTheme.typography.bodyMedium,
@@ -261,10 +274,10 @@ private fun SelectionMessage(message: String) {
     )
 }
 
-private fun loadInstalledApps(context: Context): List<InstalledApp> =
+private fun loadInstalledApps(context: Context, includeDisabled: Boolean): List<InstalledApp> =
     context.packageManager.getInstalledApplications(PackageManager.MATCH_ALL)
         .asSequence()
-        .filter { it.enabled }
+        .filter { includeDisabled || it.enabled }
         .map { info ->
             InstalledApp(
                 packageName = info.packageName,

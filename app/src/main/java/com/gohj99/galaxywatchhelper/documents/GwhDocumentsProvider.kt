@@ -46,7 +46,6 @@ class GwhDocumentsProvider : DocumentsProvider() {
         sortOrder: String?): Cursor = documentCall {
         MatrixCursor(projection ?: DOCUMENT_COLUMNS).apply {
             RootDocumentBackend.list(app, parentDocumentId)
-                .sortedWith(compareBy<RootDocument> { !it.directory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
                 .forEach { addDocument(it) }
             setNotificationUri(app.contentResolver,
                 DocumentsContract.buildChildDocumentsUri(GwhDocuments.AUTHORITY, parentDocumentId))
@@ -134,7 +133,7 @@ class GwhDocumentsProvider : DocumentsProvider() {
         }
         newRow().apply {
             put(Document.COLUMN_DOCUMENT_ID, file.id)
-            put(Document.COLUMN_DISPLAY_NAME, if (file.relativePath.isEmpty()) app.getString(R.string.documents_storage) else file.name)
+            put(Document.COLUMN_DISPLAY_NAME, if (file.id == GwhDocuments.ROOT_DOCUMENT) app.getString(R.string.documents_storage) else file.name)
             put(Document.COLUMN_MIME_TYPE, file.mime)
             put(Document.COLUMN_FLAGS, flags)
             put(Document.COLUMN_SIZE, if (file.directory) null else file.size)

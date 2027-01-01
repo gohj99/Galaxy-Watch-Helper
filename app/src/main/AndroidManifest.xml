@@ -51,7 +51,7 @@
         <meta-data android:name="xposedminversion" android:value="82" />
         <meta-data
                 android:name="xposeddescription"
-                android:value="Galaxy Watch side-key redirection and optional app-freeze diagnostics." />
+                android:value="Galaxy Watch side-key redirection, app-freeze diagnostics and per-app swipe and DPI settings." />
         <meta-data android:name="xposedscope" android:resource="@array/xposed_scope" />
 
         <activity

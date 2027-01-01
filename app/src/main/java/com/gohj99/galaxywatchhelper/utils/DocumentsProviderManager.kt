@@ -39,7 +39,8 @@ internal object DocumentsProviderManager {
                 }
                 val marker = Settings.Global.getString(context.contentResolver, GwhDocuments.HOOK_MARKER).orEmpty()
                 DocumentsProviderStatus(enabled, ModuleManager.status.hasRoot,
-                    ModuleManager.status.systemHooked, HookRuntimeStatus.isCurrentSystemMarker(context, marker))
+                    ModuleManager.status.systemHooked,
+                    HookRuntimeStatus.isCurrentSystemMarker(context, marker, bootTolerance = 0))
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) {

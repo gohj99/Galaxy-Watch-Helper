@@ -100,6 +100,19 @@ object ModuleManager {
         }
     }
 
+    internal suspend fun saveAppHook(context: Context, packageName: String, rule: AppHookRule): Result<Unit> {
+        if (!beginExternalOperation()) {
+            return Result.failure(IllegalStateException(context.getString(R.string.app_hook_saving)))
+        }
+        try {
+            return withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { writeAppHook(context, packageName, rule) }
+            }
+        } finally {
+            endExternalOperation()
+        }
+    }
+
     suspend fun installMagicMount(context: Context, onProgress: (String) -> Unit) = installModuleGroup(
         context,
         listOf(FrameworkAsset("Magic Mount-rs", "magic_mount_rs-4.2.0-980-universal.zip", MAGIC_MOUNT_RS_SHA256)),
@@ -555,7 +568,8 @@ private fun enableGwhVectorModule(context: Context): String {
     }
 
     val scopes = GWH_VECTOR_SCOPES.joinToString(" ", transform = ::shellQuote)
-    val scope = vectorCommand("scope set $module $scopes")
+    // Re-enabling the module must preserve per-app and manually selected scopes.
+    val scope = vectorCommand("scope add $module $scopes")
     if (scope.exitCode != 0) {
         return context.getString(R.string.error_scope_failed, commandError(scope))
     }
@@ -576,8 +590,96 @@ private fun scopeReadbackContains(readback: String, required: String): Boolean {
     if (parts.size != 2) return readback.contains(required)
     return readback.lineSequence().any { line ->
         val columns = line.trim().split(Regex("\\s+"))
-        columns.size >= 2 && columns[0] == parts[0] && columns[1] == parts[1]
-    } || readback.contains(required)
+        columns.first() == required || (columns.size >= 2 && columns[0] == parts[0] &&
+            (columns[1] == parts[1] || columns[1] == "${parts[1]}.0"))
+    }
+}
+
+private fun writeAppHook(context: Context, packageName: String, rule: AppHookRule) {
+    require(AppHookRule.supports(packageName) &&
+        context.packageManager.getApplicationInfo(packageName, 0).packageName == packageName
+    ) { context.getString(R.string.error_invalid_package) }
+    require(rule.dpi == null || rule.dpi in AppHookRule.dpiRange)
+
+    fun execute(command: String): String {
+        val result = runRoot(command)
+        check(result.exitCode == 0) {
+            result.output.ifBlank { context.getString(R.string.error_command_failed, result.exitCode) }
+        }
+        return result.output
+    }
+
+    val previous = AppHookRule.readUi(context, packageName)
+    val key = AppHookRule.key(packageName)
+    val target = "$packageName/${AppHookRule.userId}"
+    val entries = AppEntryRule.read(context)
+    val entryChanged = (entries[target] ?: AppEntryRule()) != rule.entries
+    if (rule.entries.restricted) {
+        require(AppEntryRule.canRestrict(packageName, AppEntryRule.homePackage(context))) {
+            context.getString(R.string.app_hook_entry_protected)
+        }
+    }
+    val module = shellQuote(GWH_PACKAGE)
+    fun scopeList() = execute("$VECTOR_CLI scope ls $module")
+    fun setScope(add: Boolean) {
+        val action = if (add) "add" else "rm"
+        execute("$VECTOR_CLI scope $action $module ${shellQuote(target)}")
+        check(scopeReadbackContains(scopeList(), target) == add) { context.getString(R.string.app_hook_scope_failed) }
+    }
+    fun writeSetting(key: String, value: String?) {
+        if (value == null) execute("settings delete global ${shellQuote(key)}")
+        else execute("settings put global ${shellQuote(key)} ${shellQuote(value)}")
+        check(Settings.Global.getString(context.contentResolver, key) == value) {
+            context.getString(R.string.app_hook_verify_failed)
+        }
+    }
+
+    val needsVector = rule.needsAppScope || rule.entries.restricted
+    if (needsVector) {
+        check(execute("id -u") == "0") { context.getString(R.string.status_root_required) }
+        check(runRoot("test -x $VECTOR_CLI").exitCode == 0) { context.getString(R.string.error_vector_cli_missing) }
+        val modules = execute("$VECTOR_CLI modules ls --enabled")
+        check(modules.lineSequence().any { it.trim().split(Regex("\\s+"), limit = 2).first() == GWH_PACKAGE }) {
+            context.getString(R.string.app_hook_enable_module)
+        }
+    }
+    val scopes = if (needsVector || previous.addedToScope) scopeList() else ""
+    if (rule.entries.restricted) {
+        check(scopeReadbackContains(scopes, "system/0")) {
+            context.getString(R.string.app_hook_system_scope_required)
+        }
+    }
+    val inScope = scopeReadbackContains(scopes, target)
+    val add = rule.needsAppScope && !inScope
+    // Never remove a scope the user selected separately, or the self-injection probe.
+    val owned = packageName != GWH_PACKAGE && (previous.addedToScope || add)
+    val remove = !rule.needsAppScope && owned && inScope
+    val value = if (rule.needsAppScope) rule.copy(addedToScope = owned).encodeUi() else null
+    val previousValue = previous.takeIf { it.needsAppScope }?.encodeUi()
+    val updatedEntries = if (rule.entries.restricted) entries + (target to rule.entries) else entries - target
+    var writingUi = false
+    var writingEntries = false
+    try {
+        if (add || remove) setScope(add)
+        if (previousValue != value) {
+            writingUi = true
+            writeSetting(key, value)
+        }
+        if (entryChanged) {
+            writingEntries = true
+            writeSetting(AppEntryRule.SETTING, AppEntryRule.encode(updatedEntries))
+        }
+    } catch (error: Exception) {
+        // The settings provider and Vector have separate transactions.
+        if (writingEntries) {
+            runCatching { writeSetting(AppEntryRule.SETTING, AppEntryRule.encode(entries)) }.onFailure(error::addSuppressed)
+        }
+        if (writingUi) {
+            runCatching { writeSetting(key, previousValue) }.onFailure(error::addSuppressed)
+        }
+        if (add || remove) runCatching { setScope(!add) }.onFailure(error::addSuppressed)
+        throw error
+    }
 }
 
 private fun installFrameworkModules(

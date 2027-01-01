@@ -4,28 +4,32 @@ import java.io.*;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Arrays;
 
 /** Launched by su/app_process. Private stdin/stdout protocol; no exported socket or Binder. */
 @androidx.annotation.Keep
 public final class RootFileWorker implements Closeable {
-    public static final int MAGIC = 0x47574844, VERSION = 1;
+    public static final int MAGIC = 0x47574844, VERSION = 2;
     public static final int LIST = 1, STAT = 2, CREATE = 3, RENAME = 4, DELETE = 5;
     public static final int OPEN = 6, READ = 7, WRITE = 8, SIZE = 9, SYNC = 10, CLOSE = 11;
+    public static final int LIST_SYSTEM = 12;
+    public static final int END = 0, FILE = 1, DIRECTORY = 2, NOT_DIRECTORY = -1;
     public static final int MAX_IO = 1024 * 1024;
     private final File root;
+    private final File systemRoot;
     private FileChannel channel;
     private boolean append;
 
-    private RootFileWorker(String path) throws IOException {
-        this(storageRoot(path));
-    }
-
     // The filesystem core can be exercised in host tests without root or an Android runtime.
     RootFileWorker(File storageRoot) throws IOException {
+        this(storageRoot, null);
+    }
+
+    RootFileWorker(File storageRoot, File systemRoot) throws IOException {
         root = storageRoot.getCanonicalFile();
         if (!root.isDirectory()) throw new IOException("Shared storage is unavailable");
+        this.systemRoot = systemRoot == null ? null : systemRoot.getCanonicalFile();
     }
 
     private static File storageRoot(String path) throws IOException {
@@ -40,10 +44,13 @@ public final class RootFileWorker implements Closeable {
         out.writeInt(MAGIC);
         out.writeInt(VERSION);
         try {
-            if (args.length != 1) throw new IOException("Missing storage root");
-            worker = new RootFileWorker(args[0]);
+            if (args.length < 1 || args.length > 2) throw new IOException("Missing storage root");
+            boolean browseSystem = args.length == 2 && "browse".equals(args[1])
+                    && android.os.Process.myUid() == 0;
+            worker = new RootFileWorker(storageRoot(args[0]), browseSystem ? new File("/") : null);
             out.writeBoolean(true);
             out.writeUTF(worker.root.getPath());
+            out.writeBoolean(browseSystem);
         } catch (Exception error) {
             out.writeBoolean(false);
             out.writeUTF(message(error));
@@ -67,18 +74,12 @@ public final class RootFileWorker implements Closeable {
 
     void handle(int op, DataInputStream in, DataOutputStream out) throws IOException {
         switch (op) {
-            case LIST: {
-                File folder = checked(in.readUTF(), true);
-                File[] children = folder.listFiles();
-                if (children == null) throw new IOException("Cannot list this folder");
-                List<File> files = new ArrayList<>();
-                for (File child : children) {
-                    // Never expose symlinks, including links to another part of shared storage.
-                    if (!Files.isSymbolicLink(child.toPath())) files.add(checked(relative(child), true));
-                }
-                if (files.size() > 100000) throw new IOException("Too many entries in this folder");
-                out.writeBoolean(true); out.writeInt(files.size());
-                for (File file : files) entry(out, file);
+            case LIST:
+            case LIST_SYSTEM: {
+                String id = in.readUTF();
+                File base = op == LIST_SYSTEM ? systemRoot : root;
+                if (base == null) throw new IOException("System browsing is unavailable");
+                list(checked(base, id, true), op == LIST_SYSTEM, out);
                 break;
             }
             case STAT: {
@@ -156,6 +157,39 @@ public final class RootFileWorker implements Closeable {
         }
     }
 
+    private void list(File folder, boolean readOnly, DataOutputStream out) throws IOException {
+        if (!folder.isDirectory()) {
+            // A picker initial URI can point at a file. No separate STAT is needed.
+            out.writeBoolean(true); out.writeInt(NOT_DIRECTORY); return;
+        }
+        String[] names = folder.list();
+        if (names == null) throw new IOException("Cannot list this folder");
+        if (names.length > 100000) throw new IOException("Too many entries in this folder");
+        // The UI can append to its folder and file sections without re-sorting either one.
+        Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+        out.writeBoolean(true);
+        Path parent = folder.toPath();
+        int sent = 0;
+        for (String name : names) {
+            Path child = parent.resolve(name);
+            BasicFileAttributes info;
+            try {
+                // The parent was checked once. Never follow a child link.
+                info = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException unavailable) {
+                continue; // A disappearing or inaccessible entry must not lose the whole folder.
+            }
+            if (!info.isDirectory() && !info.isRegularFile()) continue;
+            out.writeInt(info.isDirectory() ? DIRECTORY : FILE);
+            out.writeUTF(name);
+            out.writeLong(info.isDirectory() ? 0 : info.size());
+            out.writeLong(info.lastModifiedTime().toMillis());
+            out.writeBoolean(!readOnly && Files.isWritable(child));
+            if (++sent == 8) out.flush(); // Let the watch draw the first screen immediately.
+        }
+        out.writeInt(END);
+    }
+
     private FileChannel file() throws IOException {
         if (channel == null) throw new IOException("No open file");
         return channel;
@@ -168,8 +202,12 @@ public final class RootFileWorker implements Closeable {
     }
 
     private File checked(String id, boolean exists) throws IOException {
+        return checked(root, id, exists);
+    }
+
+    private static File checked(File base, String id, boolean exists) throws IOException {
         if (id.startsWith("/") || id.indexOf('\0') >= 0) throw new IOException("Invalid document path");
-        File cursor = root;
+        File cursor = base;
         if (!id.isEmpty()) for (String part : id.split("/", -1)) {
             if (part.isEmpty() || part.equals(".") || part.equals("..")) {
                 throw new IOException("Invalid document path");
@@ -178,8 +216,8 @@ public final class RootFileWorker implements Closeable {
             if (Files.isSymbolicLink(cursor.toPath())) throw new IOException("Symbolic links are unsupported");
         }
         File file = cursor.getCanonicalFile();
-        if (!file.equals(root) && !file.getPath().startsWith(root.getPath() + File.separator)) {
-            throw new IOException("Document is outside shared storage");
+        if (!file.toPath().startsWith(base.toPath())) {
+            throw new IOException("Document is outside storage");
         }
         if (exists && !file.exists()) throw new FileNotFoundException("Document no longer exists");
         return file;

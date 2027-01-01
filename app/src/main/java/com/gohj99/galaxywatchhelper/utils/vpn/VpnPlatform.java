@@ -35,18 +35,18 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Exact hidden-API boundary, checked against BZF4 DEX. Contains no firmware classes or binaries. */
+/** Hidden-API boundary shared by the system and Connectivity APEX TUN backends. */
 @android.annotation.TargetApi(36)
 final class VpnPlatform {
     final Class<?> configType, agentType, providerType;
     final Parcelable.Creator<Parcelable> configCreator;
-    final NativeVpnBridge nativeVpn;
+    final VpnTun tun;
     final Object netd;
     private final ClassLoader loader;
     private final Class<?> concreteAgentType;
 
     @SuppressWarnings("unchecked")
-    VpnPlatform(ClassLoader loader) throws ReflectiveOperationException {
+    VpnPlatform(ClassLoader loader, ClassLoader connectivity) throws ReflectiveOperationException {
         this.loader = loader;
         configType = type("com.android.internal.net.VpnConfig");
         configCreator = (Parcelable.Creator<Parcelable>) configType.getField("CREATOR").get(null);
@@ -81,7 +81,7 @@ final class VpnPlatform {
         netd = invoke(method(type("android.net.INetd$Stub"), "asInterface", IBinder.class), null, binder);
         method(netd.getClass(), "networkSetProtectAllow", int.class);
         method(netd.getClass(), "networkSetProtectDeny", int.class);
-        nativeVpn = new NativeVpnBridge(loader);
+        tun = VpnTun.resolve(loader, connectivity, netd);
     }
 
     Class<?> type(String name) {
@@ -91,11 +91,6 @@ final class VpnPlatform {
 
     Object service(String name) {
         return invoke(method(type("android.os.ServiceManager"), "checkService", String.class), null, name);
-    }
-
-    void publish(IBinder binder) {
-        invoke(method(type("android.os.ServiceManager"), "addService", String.class, IBinder.class), null,
-                "vpn_management", binder);
     }
 
     Context userContext(Context context, int id) {
@@ -246,7 +241,8 @@ final class VpnPlatform {
                 new IpPrefix(InetAddresses.parseNumericAddress(prefix.substring(0, prefix.indexOf('/'))), 0), null, null, RouteInfo.RTN_UNREACHABLE);
     }
 
-    Object newAgent(Context context, Looper looper, Parcelable config, NetworkCapabilities caps, Object provider) {
+    Object newAgent(Context context, Looper looper, Parcelable config, NetworkCapabilities caps, Object provider,
+            java.util.function.Consumer<Object> onUnwanted) {
         Object agentConfig = construct(type("android.net.NetworkAgentConfig$Builder"), new Class<?>[0]);
         chain(agentConfig, "setLegacyType", int.class, 17); // TYPE_VPN
         chain(agentConfig, "setLegacyTypeName", String.class, "VPN");
@@ -256,10 +252,12 @@ final class VpnPlatform {
         chain(agentConfig, "setLocalRoutesExcludedForVpn", boolean.class, field(config, "excludeLocalRoutes"));
         Object score = construct(type("android.net.NetworkScore$Builder"), new Class<?>[0]);
         chain(score, "setLegacyInt", int.class, 101);
-        return construct(concreteAgentType, new Class<?>[] {Context.class, Looper.class, String.class,
+        GwhNetworkAgent agent = (GwhNetworkAgent) construct(concreteAgentType, new Class<?>[] {Context.class, Looper.class, String.class,
                 NetworkCapabilities.class, LinkProperties.class, type("android.net.NetworkScore"),
                 type("android.net.NetworkAgentConfig"), providerType}, context, looper, "GWHVpn",
                 caps, links(config), call(score, "build"), call(agentConfig, "build"), provider);
+        agent.onUnwanted = onUnwanted;
+        return agent;
     }
 
     static Object field(Object target, String name) {

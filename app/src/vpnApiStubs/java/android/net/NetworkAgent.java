@@ -9,4 +9,8 @@ public abstract class NetworkAgent {
             LinkProperties properties, NetworkScore score, NetworkAgentConfig config, NetworkProvider provider) {
         throw new UnsupportedOperationException("Compile-only platform signature");
     }
+
+    public void onNetworkUnwanted() {
+        throw new UnsupportedOperationException("Compile-only platform signature");
+    }
 }

@@ -44,15 +44,33 @@ internal object GwhDocuments {
 }
 
 internal data class RootDocument(
-    val relativePath: String,
+    val id: String,
     val name: String,
     val directory: Boolean,
     val size: Long,
     val modified: Long,
     val writable: Boolean,
 ) {
-    val id get() = GwhDocuments.ROOT_DOCUMENT + relativePath
+    val system: Boolean get() = id.startsWith('/')
     val mime: String get() = if (directory) Document.MIME_TYPE_DIR else
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "")
             .lowercase(Locale.ROOT)) ?: "application/octet-stream"
+}
+
+/** Absolute paths exist only in the standalone browser. SAF uses primary: IDs exclusively. */
+internal object BrowserPaths {
+    fun parent(id: String, storage: String?): String? = when {
+        id == GwhDocuments.ROOT_DOCUMENT -> storage?.substringBeforeLast('/')
+        !id.startsWith('/') -> GwhDocuments.parent(id)
+        id == "/" -> null
+        else -> id.substringBeforeLast('/').ifEmpty { "/" }
+    }
+
+    fun child(parent: String, name: String, storage: String): String {
+        val id = when (parent) {
+            GwhDocuments.ROOT_DOCUMENT, "/" -> parent + name
+            else -> "$parent/$name"
+        }
+        return if (id == storage) GwhDocuments.ROOT_DOCUMENT else id
+    }
 }

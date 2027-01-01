@@ -16,6 +16,12 @@ android {
         versionCode = 4
         versionName = "1.3"
 
+        // Package both payload ABIs. The app selects the helper and bootstrap
+        // matching the device userspace at runtime.
+        ndk {
+            abiFilters += listOf("armeabi-v7a", "arm64-v8a")
+        }
+
     }
 
     val ciSigningConfig = providers.environmentVariable("KEYSTORE_PATH").orNull?.let { path ->
@@ -40,6 +46,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     useLibrary("wear-sdk")
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
     buildFeatures {
         compose = true
     }

@@ -16,6 +16,61 @@ import static org.junit.Assume.assumeNoException;
 public class RootFileWorkerTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void oneRequestReturnsTheEntireDirectoryInNameOrder() throws Exception {
+        File root = temporary.newFolder("storage");
+        Files.createDirectory(root.toPath().resolve("Albums"));
+        Files.writeString(root.toPath().resolve("b.txt"), "abc");
+        for (int i = 1023; i >= 0; --i) {
+            Files.createFile(root.toPath().resolve("File-" + (10000 + i)));
+        }
+        Files.createDirectory(root.toPath().resolve("照片"));
+        try (RootFileWorker worker = new RootFileWorker(root)) {
+            DataInputStream stream = request(worker, RootFileWorker.LIST, out -> out.writeUTF(""));
+            assertEntry(stream, "Albums", RootFileWorker.DIRECTORY, 0);
+            assertEntry(stream, "b.txt", RootFileWorker.FILE, 3);
+            for (int i = 0; i < 1024; ++i) {
+                assertEntry(stream, "File-" + (10000 + i), RootFileWorker.FILE, 0);
+            }
+            assertEntry(stream, "照片", RootFileWorker.DIRECTORY, 0);
+            assertEquals(RootFileWorker.END, stream.readInt());
+            assertEquals(0, stream.available());
+            assertEquals(RootFileWorker.NOT_DIRECTORY, request(worker, RootFileWorker.LIST,
+                    out -> out.writeUTF("b.txt")).readInt());
+            assertEquals(RootFileWorker.END, request(worker, RootFileWorker.LIST,
+                    out -> out.writeUTF("Albums")).readInt());
+        }
+    }
+
+    @Test public void onlyBrowserCanListSystemAndAllOtherOperationsStayInStorage() throws Exception {
+        File root = temporary.newFolder("storage");
+        File system = temporary.newFolder("system");
+        Files.writeString(system.toPath().resolve("outside.txt"), "outside");
+        try (RootFileWorker provider = new RootFileWorker(root)) {
+            assertThrows(IOException.class, () -> request(provider, RootFileWorker.LIST_SYSTEM,
+                    out -> out.writeUTF("")));
+        }
+        try (RootFileWorker browser = new RootFileWorker(root, system)) {
+            DataInputStream stream = request(browser, RootFileWorker.LIST_SYSTEM, out -> out.writeUTF(""));
+            assertFalse(assertEntry(stream, "outside.txt", RootFileWorker.FILE, 7));
+            assertEquals(RootFileWorker.END, stream.readInt());
+            assertThrows(IOException.class, () -> request(browser, RootFileWorker.LIST_SYSTEM,
+                    out -> out.writeUTF("../storage")));
+            assertThrows(IOException.class, () -> request(browser, RootFileWorker.DELETE,
+                    out -> out.writeUTF("outside.txt")));
+            assertThrows(IOException.class, () -> open(browser, "outside.txt", "r"));
+            assertEquals(RootFileWorker.END, request(browser, RootFileWorker.LIST, out -> out.writeUTF("")).readInt());
+        }
+        assertEquals("outside", Files.readString(system.toPath().resolve("outside.txt")));
+    }
+
+    private static boolean assertEntry(DataInputStream in, String name, int type, long size) throws IOException {
+        assertEquals(type, in.readInt());
+        assertEquals(name, in.readUTF());
+        assertEquals(size, in.readLong());
+        assertTrue(in.readLong() > 0);
+        return in.readBoolean();
+    }
+
     @Test public void traversalAndAbsolutePathsCannotReadOutsideStorage() throws Exception {
         File root = temporary.newFolder("storage");
         File outside = temporary.newFile("outside.txt");

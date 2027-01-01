@@ -7,11 +7,13 @@ import android.provider.Settings
 import android.util.Log
 import android.app.AndroidAppHelper
 import java.io.File
+import kotlin.math.abs
 
 /** Runtime handshake used by the app to tell whether the Xposed entry point is active. */
 internal object HookRuntimeStatus {
     const val SYSTEM_HOOK_SETTING = "gw_gwh_system_hook_marker"
     const val SYSTEM_MARKER_FILE = "/data/system/gw_gwh_system_hook_marker"
+    private const val SYSTEM_BOOT_TOLERANCE = 1
     private const val TAG = "GWSystemServerHook"
     private const val GWH_PACKAGE = "com.gohj99.galaxywatchhelper"
     private const val SELF_PREFS = "gwh_hook_runtime"
@@ -80,20 +82,30 @@ internal object HookRuntimeStatus {
         }
     }
 
-    fun isCurrentSystemMarker(context: Context, marker: String): Boolean {
-        val parts = marker.trim().split(':', limit = 2)
-        if (parts.size != 2) return false
-        val boot = parts[0].toIntOrNull() ?: return false
-        val elapsed = parts[1].toLongOrNull() ?: return false
-        if (elapsed <= 0L || elapsed > SystemClock.elapsedRealtime() + 5_000L) return false
+    fun isCurrentSystemMarker(context: Context, marker: String, bootTolerance: Int = SYSTEM_BOOT_TOLERANCE): Boolean {
         val currentBoot = try {
             Settings.Global.getInt(context.contentResolver, "boot_count", -1)
         } catch (_: RuntimeException) {
             -1
         }
-        // A system process can run before boot_count is published and records -1. In that case
-        // the uptime marker is still useful; rejecting it would make every fresh boot look stale.
-        return boot < 0 || currentBoot < 0 || boot == currentBoot
+        return isCurrentSystemMarker(marker, currentBoot, SystemClock.elapsedRealtime(), bootTolerance)
+    }
+
+    internal fun isCurrentSystemMarker(
+        marker: String,
+        currentBoot: Int,
+        nowElapsedMs: Long,
+        bootTolerance: Int = SYSTEM_BOOT_TOLERANCE,
+    ): Boolean {
+        val parts = marker.trim().split(':', limit = 2)
+        if (parts.size != 2) return false
+        val boot = parts[0].toIntOrNull() ?: return false
+        val elapsed = parts[1].toLongOrNull() ?: return false
+        if (elapsed <= 0L || elapsed > nowElapsedMs + 5_000L) return false
+        // system_server can write before Android increments boot_count, or before it
+        // is readable (-1). In the latter case only the elapsed time is available.
+        if (boot < -1 || currentBoot < -1) return false
+        return boot == -1 || currentBoot == -1 || abs(boot - currentBoot) <= bootTolerance
     }
 
     private fun writeSystemMarker() {

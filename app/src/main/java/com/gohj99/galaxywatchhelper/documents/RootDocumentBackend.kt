@@ -16,12 +16,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
-/** Each private worker is rooted; the caller and provider retain the ordinary application UID. */
-internal class RootFileSession(context: Context) : Closeable {
+/** The provider and the picker never request system browsing. */
+internal class RootFileSession(context: Context, browseSystem: Boolean = false) : Closeable {
     private val closed = AtomicBoolean(false)
+    val isClosed: Boolean get() = closed.get()
+    private val storage = "/storage/emulated/${Process.myUid() / 100000}"
+    val systemStorage: String?
     private val process = ProcessBuilder("su", "-c",
         "CLASSPATH=${quote(context.applicationInfo.sourceDir)} exec /system/bin/app_process /system/bin " +
-            "${RootFileWorker::class.java.name} ${quote("/storage/emulated/${Process.myUid() / 100000}")}")
+            "${RootFileWorker::class.java.name} ${quote(storage)}" + if (browseSystem) " browse" else "")
         .start()
     private val input = DataInputStream(BufferedInputStream(process.inputStream))
     private val output = DataOutputStream(BufferedOutputStream(process.outputStream))
@@ -35,23 +38,50 @@ internal class RootFileSession(context: Context) : Closeable {
             } }
         }
         try {
-            guarded {
+            systemStorage = guarded {
                 check(input.readInt() == RootFileWorker.MAGIC && input.readInt() == RootFileWorker.VERSION) {
                     "Unexpected root file service"
                 }
                 if (!input.readBoolean()) throw IOException(input.readUTF())
                 input.readUTF() // Worker confirms its canonical, validated storage root.
+                if (input.readBoolean() && browseSystem) storage else null
             }
         } catch (error: Exception) {
             abort(); throw IOException("Cannot start root file service: ${error.message ?: error.javaClass.simpleName}", error)
         }
     }
 
-    fun list(id: String): List<RootDocument> = request(RootFileWorker.LIST,
-        { it.writeUTF(GwhDocuments.relative(id)) }) { stream ->
-        val count = stream.readInt()
-        if (count !in 0..100000) throw IOException("Invalid document count")
-        List(count) { entry(stream) }
+    fun list(id: String): List<RootDocument> {
+        GwhDocuments.relative(id)
+        val folders = ArrayList<RootDocument>()
+        val files = ArrayList<RootDocument>()
+        val directory = scan(id) { if (it.directory) folders.add(it) else files.add(it) }
+        if (!directory) throw IOException("Not a directory")
+        folders.addAll(files)
+        return folders
+    }
+
+    /** One continuous response. False means the initial URI refers to a file. */
+    fun scan(id: String, accept: (RootDocument) -> Unit): Boolean {
+        val system = id.startsWith('/')
+        if (system && systemStorage == null) throw IOException("System browsing is unavailable")
+        val op = if (system) RootFileWorker.LIST_SYSTEM else RootFileWorker.LIST
+        return request(op, {
+            it.writeUTF(if (system) id.substring(1) else GwhDocuments.relative(id))
+        }) { stream ->
+            var kind = stream.readInt()
+            if (kind == RootFileWorker.NOT_DIRECTORY) return@request false
+            while (kind != RootFileWorker.END) {
+                if (kind != RootFileWorker.DIRECTORY && kind != RootFileWorker.FILE) {
+                    throw IOException("Invalid directory entry")
+                }
+                val name = stream.readUTF()
+                accept(RootDocument(BrowserPaths.child(id, name, storage), name,
+                    kind == RootFileWorker.DIRECTORY, stream.readLong(), stream.readLong(), stream.readBoolean()))
+                kind = stream.readInt()
+            }
+            true
+        }
     }
 
     fun stat(id: String): RootDocument = request(RootFileWorker.STAT,
@@ -134,7 +164,7 @@ internal class RootFileSession(context: Context) : Closeable {
             Thread(runnable, "GwhFileRootTimeout").apply { isDaemon = true }
         }
         private fun quote(value: String) = "'${value.replace("'", "'\\''")}'"
-        private fun entry(input: DataInputStream) = RootDocument(input.readUTF(), input.readUTF(),
+        private fun entry(input: DataInputStream) = RootDocument(GwhDocuments.ROOT_DOCUMENT + input.readUTF(), input.readUTF(),
             input.readBoolean(), input.readLong(), input.readLong(), input.readBoolean())
     }
 }
